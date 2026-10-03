@@ -4,8 +4,8 @@
      $emit('select') - po kliknutí oznámi rodičovi, aby otvoril kanál -->
   <q-item
     clickable
-    :active="active"
-    active-class="bg-blue-1 text-primary"
+      :active="active"
+      active-class="bg-blue-1 text-primary"
     :class="{ 'channel-invited': channel.invited }"
     @click="$emit('select')"
   > <!-- avatar - úzka sekcia vľavo pre ikonu
