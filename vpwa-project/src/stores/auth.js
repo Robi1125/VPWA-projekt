@@ -88,7 +88,7 @@ export const useAuthStore = defineStore('auth', {
       this.user = null
     },
 
-    // nastaví používateľa a načíta natvrdo zadané kanály a správy
+    // nastaví používateľa a načíta kanály a správy
     startSession(account) {
       // eslint-disable-next-line no-unused-vars
       const { passwordHash, ...profile } = account

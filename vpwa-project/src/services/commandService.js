@@ -3,17 +3,29 @@ import { useMessageStore } from '@/stores/message'
 import { STATUS_META } from '@/stores/user'
 
 export const COMMANDS = [
-  { name: 'join', usage: '/join channelName [private]', desc: 'pripojí sa do kanála (vytvorí ho, ak neexistuje)' },
-  { name: 'invite', usage: '/invite nickName', desc: 'pozve používateľa do kanála (alebo obnoví prístup)' },
+  {
+    name: 'join',
+    usage: '/join channelName [private]',
+    desc: 'pripojí sa do kanála (vytvorí ho, ak neexistuje)',
+  },
+  {
+    name: 'invite',
+    usage: '/invite nickName',
+    desc: 'pozve používateľa do kanála (alebo obnoví prístup)',
+  },
   { name: 'revoke', usage: '/revoke nickName', desc: 'správca odoberie člena z kanála' },
-  { name: 'kick', usage: '/kick nickName', desc: 'vyhodí člena (3 hlasy členov = trvalý ban, správca okamžite)' },
+  {
+    name: 'kick',
+    usage: '/kick nickName',
+    desc: 'vyhodí člena (3 hlasy členov = trvalý ban, správca okamžite)',
+  },
   { name: 'quit', usage: '/quit', desc: 'správca zruší kanál' },
   { name: 'cancel', usage: '/cancel', desc: 'opustí kanál (ak ho opustí správca, kanál zaniká)' },
   { name: 'list', usage: '/list', desc: 'zobrazí zoznam členov kanála' },
-  { name: 'help', usage: '/help', desc: 'zobrazí zoznam príkazov' }
+  { name: 'help', usage: '/help', desc: 'zobrazí zoznam príkazov' },
 ]
 
-// príkazy, ktoré v 1. fáze (prototyp) ešte nie sú implementované
+// príkazy, ktoré v 1. fáze ešte nie sú implementované
 const PHASE_2 = ['invite', 'revoke', 'kick']
 
 const ok = (info = '', extra = {}) => ({ ok: true, info, ...extra })
@@ -33,7 +45,8 @@ const HANDLERS = {
     const type = flag ? 'private' : 'public'
     const r = ctx.channels.join(name, type)
     const label = `#${r.channel.name}`
-    if (r.created) return ok(`Kanál ${label} vytvorený (${type === 'private' ? 'súkromný' : 'verejný'})`)
+    if (r.created)
+      return ok(`Kanál ${label} vytvorený (${type === 'private' ? 'súkromný' : 'verejný'})`)
     if (r.already) return ok(`Už si členom kanála ${label}`)
     return ok(`Pripojený do kanála ${label}`)
   },
@@ -64,14 +77,15 @@ const HANDLERS = {
 
   help(_args, ctx) {
     const text =
-      'Príkazy:\n' + COMMANDS.map((c) => `${c.usage} – ${c.desc}`).join('\n') +
+      'Príkazy:\n' +
+      COMMANDS.map((c) => `${c.usage} – ${c.desc}`).join('\n') +
       '\n@nickName v správe zvýrazní správu danému používateľovi.'
     if (ctx.channelId) {
       ctx.messages.pushLocal(ctx.channelId, text)
       return ok()
     }
     return ok(text)
-  }
+  },
 }
 
 export function parseInput(raw) {

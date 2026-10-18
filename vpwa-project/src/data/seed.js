@@ -1,4 +1,4 @@
-// Natvrdo zadané (hardcoded) dáta pre 1. fázu projektu – nahrádzajú backend.
+// Dáta pre 1. fázu projektu, nahrádzajú backend.
 // Po každom načítaní stránky sa kanály a správy vrátia do tohto stavu.
 
 // spoločné počítadlo id pre nové kanály a správy
@@ -17,7 +17,7 @@ const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
-// [id autora, text] – opakuje sa, aby mal kanál #general dlhú históriu na scrollovanie
+// [id autora, text] –> opakuje sa, aby mal kanál #general dlhú históriu na scrollovanie
 const HISTORY = [
   [1, 'Ahojte, kto už začal s prvou fázou?'],
   [2, 'Ja mám rozrobené prihlásenie a registráciu.'],
@@ -53,7 +53,7 @@ export function createSeed(me) {
     createdAt,
   })
 
-  // #general – ukážkový kanál: dlhá história, správa adresovaná mne (@nickName)
+  // #general –> ukážkový kanál: dlhá história, správa adresovaná mne (@nickName)
   const general = [sys(1, 'Používateľ Ed vytvoril kanál', now - 3 * DAY)]
   for (let i = 0; i < 60; i++) {
     const [authorId, text] = HISTORY[i % HISTORY.length]
@@ -61,7 +61,12 @@ export function createSeed(me) {
   }
   general.push(msg(1, 2, 'Kto má na starosti návrh obrazoviek?', now - 20 * MIN))
   general.push(
-    msg(1, 1, `@${me.nickName} pozri si prosím návrh obrazoviek, potrebujem tvoj názor.`, now - 5 * MIN),
+    msg(
+      1,
+      1,
+      `@${me.nickName} pozri si prosím návrh obrazoviek, potrebujem tvoj názor.`,
+      now - 5 * MIN,
+    ),
   )
 
   const messages = {
@@ -102,6 +107,7 @@ export function createSeed(me) {
     }
   }
 
+  // Vráti json dát, ktoré sa ukážu na frontende
   return {
     // kanály, v ktorých som členom
     channels: [
@@ -110,7 +116,7 @@ export function createSeed(me) {
       channel(3, 'projekt-vpwa', 'private', me.id, [me.id, 2]),
       channel(4, 'dizajn', 'public', 2, [2, 1, me.id], true), // nová pozvánka
     ],
-    // existujúce verejné kanály, v ktorých nie som – dá sa do nich vstúpiť cez /join
+    // existujúce verejné kanály, v ktorých nie som –> dá sa do nich vstúpiť cez /join
     others: [channel(5, 'quasar', 'public', 3, [3, 2, 5])],
     messages,
     // Ed práve píše správu v #general
