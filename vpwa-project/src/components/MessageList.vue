@@ -1,24 +1,29 @@
 <template>
-  <div class="message-list relative-position">
+  <div class="message-list relative-position"> <!-- koreň; relative-position = základ pre absolútne prvky vnútri -->
+    <!-- Posúvateľný kontajner: ref="scroller" -> prístup cez scroller.value; absolute-full = vyplní celého rodiča;
+         @scroll.passive = handler onScroll pri každom posune, .passive = handler nevolá preventDefault(), posun je plynulejší -->
     <div ref="scroller" class="scroller absolute-full" @scroll.passive="onScroll">
-      <div class="top-info text-center text-caption text-grey-6 q-pa-sm">
-        <span>Začiatok histórie kanála</span>
+      <div class="top-info text-center text-caption text-grey-6 q-pa-sm"> <!-- vycentrovaný malý sivý text s paddingom -->
+        <span>Začiatok histórie kanála</span> <!-- "Začiatok histórie kanála" na úplnom vrchu -->
       </div>
 
-      <template v-for="row in rows" :key="row.key">
-        <div v-if="row.type === 'day'" class="day-sep row items-center q-px-md q-my-sm">
-          <q-separator class="col" />
-          <span class="q-px-sm text-caption text-grey-7">{{ row.label }}</span>
-          <q-separator class="col" />
+      <template v-for="row in rows" :key="row.key"> <!-- cyklus cez riadky; :key = unikátny kľúč pre efektívny update DOM -->
+        <div v-if="row.type === 'day'" class="day-sep row items-center q-px-md q-my-sm"> <!-- oddeľovač dňa -->
+          <q-separator class="col" /> <!-- ľavá čiara, col = zaberie zvyšné miesto -->
+          <span class="q-px-sm text-caption text-grey-7">{{ row.label }}</span> <!-- text dňa (Dnes/Včera/dátum) -->
+          <q-separator class="col" /> <!-- pravá čiara -->
         </div>
-        <MessageItem v-else :message="row.message" :show-header="row.showHeader" />
+        <MessageItem v-else :message="row.message" :show-header="row.showHeader" /> <!-- inak je to správa; showHeader = zobraziť autora a čas -->
       </template>
 
-      <TypingIndicator :channel-id="channelId" @toggle="onDraftToggle" />
+      <TypingIndicator :channel-id="channelId" @toggle="onDraftToggle" /> <!-- "niekto píše"; @toggle = zobrazenie/skrytie rozpísaného textu -->
 
-      <div class="q-pb-sm" />
+      <div class="q-pb-sm" /> <!-- malý spodný odstup, aby posledná správa nebola nalepená na okraj -->
     </div>
 
+    <!-- Plávajúce tlačidlo "choď dole" (komentár je nad ním, lebo vnútri značky sa komentáre písať nedajú):
+         v-if="!atBottom" -> zobrazí sa len ak používateľ nie je na konci zoznamu;
+         fab-mini -> malé kruhové tlačidlo; @click -> po kliknutí plynulo odroluje nadol -->
     <q-btn
       v-if="!atBottom"
       fab-mini
@@ -27,113 +32,122 @@
       class="scroll-fab"
       @click="scrollToBottom(true)"
     >
-      <q-badge v-if="unseen" floating color="red" :label="unseen" />
+      <q-badge v-if="unseen" floating color="red" :label="unseen" /> <!-- červený odznak s počtom nových správ; len ak unseen > 0 -->
     </q-btn>
   </div>
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { useAuthStore } from '@/stores/auth'
-import { useMessageStore } from '@/stores/message'
-import MessageItem from './MessageItem.vue'
-import TypingIndicator from './TypingIndicator.vue'
+// <script setup> = skrátený zápis Composition API; všetko deklarované tu je dostupné v template
+import { computed, nextTick, onMounted, ref, watch } from 'vue' // computed = odvodené hodnoty, nextTick = počkať na DOM, onMounted = hook po pripojení, ref = reaktívna premenná, watch = sledovanie zmien
+import { useAuthStore } from '@/stores/auth' // store s prihláseným používateľom ("@" = alias na src)
+import { useMessageStore } from '@/stores/message' // store so správami
+import MessageItem from './MessageItem.vue' // komponent jednej správy
+import TypingIndicator from './TypingIndicator.vue' // komponent indikátora písania
 
-const props = defineProps({
-  channelId: { type: Number, required: true }
+const props = defineProps({ // definícia vstupov komponentu
+  channelId: { type: Number, required: true } // ID kanála; povinné číslo
 })
 
-const auth = useAuthStore()
-const store = useMessageStore()
+const auth = useAuthStore() // inštancia auth storu
+const store = useMessageStore() // inštancia storu so správami
 
-const scroller = ref(null)
-const atBottom = ref(true)
-const unseen = ref(0)
+const scroller = ref(null) // referencia na DOM scrollera; null kým sa komponent nepripojí
+const atBottom = ref(true) // či je používateľ na konci zoznamu (na začiatku áno)
+const unseen = ref(0) // počet nových správ, ktoré prišli, kým bol používateľ vyššie
 
-const items = computed(() => store.byChannel[props.channelId] ?? [])
+const items = computed(() => store.byChannel[props.channelId] ?? []) // správy kanála; ?? [] = prázdne pole, ak ešte nič nie je
 
-const dayLabel = (ts) => {
-  const d = new Date(ts)
-  const today = new Date()
-  const yesterday = new Date(Date.now() - 86400000)
-  if (d.toDateString() === today.toDateString()) return 'Dnes'
-  if (d.toDateString() === yesterday.toDateString()) return 'Včera'
-  return d.toLocaleDateString('sk-SK', { day: 'numeric', month: 'long', year: 'numeric' })
+const dayLabel = (ts) => { // z časovej pečiatky urobí text pre oddeľovač dňa
+  const d = new Date(ts) // dátum správy
+  const today = new Date() // dnešný dátum
+  const yesterday = new Date(Date.now() - 86400000) // včera = teraz mínus 24 h (86 400 000 ms)
+  if (d.toDateString() === today.toDateString()) return 'Dnes' // toDateString() = len dátum bez času, takže porovnávame dni
+  if (d.toDateString() === yesterday.toDateString()) return 'Včera' // správa je z včerajška
+  return d.toLocaleDateString('sk-SK', { day: 'numeric', month: 'long', year: 'numeric' }) // inak slovenský dátum, napr. "5. októbra 2026"
 }
 
+// Z plochého zoznamu správ vyrobí zoznam "riadkov": pred prvou správou každého dňa pribudne oddeľovač
+// dňa a pri každej správe sa vypočíta, či má mať hlavičku (autor + čas).
 const rows = computed(() => {
-  const out = []
-  let prev = null
-  let prevDay = null
-  for (const m of items.value) {
-    const day = new Date(m.createdAt).toDateString()
-    if (day !== prevDay) {
-      out.push({ type: 'day', key: `d-${day}`, label: dayLabel(m.createdAt) })
-      prevDay = day
-      prev = null
+  const out = [] // výsledné pole riadkov
+  let prev = null // predchádzajúca správa (na porovnávanie)
+  let prevDay = null // deň predchádzajúcej správy ako text
+  for (const m of items.value) { // prechádzame všetky správy v poradí
+    const day = new Date(m.createdAt).toDateString() // deň aktuálnej správy ako text
+    if (day !== prevDay) { // ak sa deň zmenil oproti predchádzajúcej správe
+      out.push({ type: 'day', key: `d-${day}`, label: dayLabel(m.createdAt) }) // pridáme oddeľovač dňa; kľúč "d-" + deň
+      prevDay = day // zapamätáme si nový deň
+      prev = null // po oddeľovači začíname odznova, takže prvá správa dňa dostane hlavičku
     }
+    // Hlavička sa zobrazí, ak správa nie je systémová A zároveň platí aspoň jedna z podmienok nižšie
     const showHeader =
-      !m.system &&
-      (!prev || prev.system || prev.authorId !== m.authorId || m.createdAt - prev.createdAt > 5 * 60_000)
-    out.push({ type: 'msg', key: m.id, message: m, showHeader })
-    prev = m
+      !m.system && // systémové správy hlavičku nemajú
+      (!prev || // je to prvá správa v dni, alebo
+        prev.system || // predchádzajúca bola systémová, alebo
+        prev.authorId !== m.authorId || // predchádzajúca je od iného autora, alebo
+        m.createdAt - prev.createdAt > 5 * 60_000) // uplynulo viac ako 5 minút (60_000 ms = 1 minúta)
+    out.push({ type: 'msg', key: m.id, message: m, showHeader }) // pridáme riadok so správou; kľúč = ID správy
+    prev = m // aktuálna správa je "predchádzajúca" pre ďalšiu iteráciu
   }
-  return out
+  return out // vrátime hotové pole riadkov
 })
 
-function scrollToBottom(smooth = false) {
-  const el = scroller.value
-  if (!el) return
-  el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
-  atBottom.value = true
-  unseen.value = 0
+function scrollToBottom(smooth = false) { // odroluje na koniec; smooth = true -> animácia, false -> okamžitý skok
+  const el = scroller.value // skutočný DOM element scrollera
+  if (!el) return // ak ešte neexistuje (komponent nie je pripojený), nič nerobíme
+  el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }) // posun na výšku celého obsahu = úplné dno
+  atBottom.value = true // poznačíme si, že sme dole
+  unseen.value = 0 // vynulujeme počítadlo neprečítaných správ
 }
 
 // po zobrazení/skrytí rozpísaného textu ostaneme na konci zoznamu
+// (pôvodný komentár autora; zobrazenie alebo skrytie textu mení výšku obsahu, preto treba znova odrolovať nadol)
 async function onDraftToggle() {
-  if (!atBottom.value) return
-  await nextTick()
-  scrollToBottom()
+  if (!atBottom.value) return // ak používateľ číta staršie správy, nič nerobíme
+  await nextTick() // počkáme, kým Vue prekreslí DOM, aby scrollHeight zodpovedal novej výške
+  scrollToBottom() // odrolujeme na koniec
 }
 
-function onScroll() {
-  const el = scroller.value
-  atBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 80
-  if (atBottom.value) unseen.value = 0
+function onScroll() { // spustí sa pri každom posune scrollera
+  const el = scroller.value // DOM element scrollera
+  atBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 80 // vzdialenosť od dna < 80 px = "dole" (tolerancia na drobný posun)
+  if (atBottom.value) unseen.value = 0 // ak je dole, všetko videl, takže počítadlo nulujeme
 }
 
-const lastMessage = computed(() => items.value[items.value.length - 1])
+const lastMessage = computed(() => items.value[items.value.length - 1]) // posledná správa (undefined, ak je zoznam prázdny)
 watch(
-  () => lastMessage.value?.id,
-  async (id, oldId) => {
-    if (id === undefined || oldId === undefined) return
-    const mine = lastMessage.value?.authorId === auth.user?.id
-    if (atBottom.value || mine || lastMessage.value?.local) {
-      await nextTick()
-      scrollToBottom()
-    } else {
-      unseen.value++
+  () => lastMessage.value?.id, // sledujeme ID poslednej správy; ?. zabráni chybe, ak správa neexistuje
+  async (id, oldId) => { // callback s novým a starým ID; zmení sa pri príchode novej správy
+    if (id === undefined || oldId === undefined) return // prvé načítanie (zoznam bol prázdny), nie nová správa -> končíme
+    const mine = lastMessage.value?.authorId === auth.user?.id // je posledná správa moja?
+    if (atBottom.value || mine || lastMessage.value?.local) { // sme dole, alebo je správa moja, alebo lokálna (ešte neodoslaná)
+      await nextTick() // počkáme na vykreslenie novej správy
+      scrollToBottom() // odrolujeme na koniec
+    } else { // používateľa nerušíme (číta vyššie)
+      unseen.value++ // len zvýšime počet neprečítaných správ
     }
   }
 )
 
-onMounted(async () => {
-  await nextTick()
-  scrollToBottom()
+onMounted(async () => { // po prvom pripojení komponentu na stránku
+  await nextTick() // počkáme, kým sa vykreslia správy
+  scrollToBottom() // hneď začneme na konci zoznamu (pri najnovších správach)
 })
 </script>
 
 <style scoped>
+/* scoped = štýly platia len pre tento komponent */
 .message-list {
-  min-height: 0;
+  min-height: 0; /* vo flex rozložení dovolí prvku zmenšiť sa pod výšku obsahu, inak by sa scroller neposúval, ale natiahol celú stránku */
 }
 .scroller {
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow-y: auto; /* vertikálny posuvník sa zobrazí, keď je obsahu viac, než sa zmestí */
+  overscroll-behavior: contain; /* posun na konci zoznamu "nepreteká" do rodiča (stránky) */
 }
 .scroll-fab {
-  position: absolute;
-  right: 20px;
-  bottom: 16px;
+  position: absolute; /* pozícia vzhľadom na .message-list (ten má position: relative) */
+  right: 20px; /* odstup od pravého okraja */
+  bottom: 16px; /* odstup od spodného okraja */
 }
 </style>
