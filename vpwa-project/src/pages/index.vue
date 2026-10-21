@@ -1,78 +1,111 @@
 <template>
+  <!-- hlavný layout: hlavička, dva bočné panely, obsah a pätička -->
   <q-layout view="hHh LpR lFr">
-    <AppHeader title="IRC Chat" show-toggles @toggle-left="leftOpen = !leftOpen" @toggle-right="rightOpen = !rightOpen" />
+    <!-- hlavička; tlačidlá prepínajú ľavý a pravý panel -->
+    <AppHeader
+      title="IRC Chat"
+      show-toggles
+      @toggle-left="leftOpen = !leftOpen"
+      @toggle-right="rightOpen = !rightOpen"
+    />
 
+    <!-- ľavý panel: zoznam kanálov (na širokej obrazovke otvorený automaticky) -->
     <q-drawer v-model="leftOpen" show-if-above side="left" bordered :width="290" :breakpoint="900">
       <ChannelList @select="onSelect" />
+      <!-- po výbere kanála sa zavolá onSelect -->
     </q-drawer>
 
-    <q-drawer v-model="rightOpen" show-if-above side="right" bordered :width="250" :breakpoint="1200">
+    <!-- pravý panel: zoznam členov kanála -->
+    <q-drawer
+      v-model="rightOpen"
+      show-if-above
+      side="right"
+      bordered
+      :width="250"
+      :breakpoint="1200"
+    >
       <MemberList @mention="onMention" />
+      <!-- kliknutie na člena vloží @zmienku -->
     </q-drawer>
 
+    <!-- hlavný obsah stránky -->
     <q-page-container>
       <q-page :style-fn="pageStyle">
+        <!-- výška stránky vypočítaná funkciou pageStyle -->
         <ChatWindow :channel="channels.active" />
+        <!-- okno so správami aktívneho kanála -->
       </q-page>
     </q-page-container>
 
+    <!-- pätička s riadkom na písanie správ -->
     <q-footer bordered class="bg-white text-dark">
+      <!-- ref umožňuje volať metódy komponentu zo scriptu -->
       <CommandInput ref="inputRef" :channel="channels.active" @action="onAction" />
     </q-footer>
   </q-layout>
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useQuasar } from 'quasar'
-import AppHeader from '@/components/AppHeader.vue'
-import ChannelList from '@/components/ChannelList.vue'
-import ChatWindow from '@/components/ChatWindow.vue'
-import CommandInput from '@/components/CommandInput.vue'
-import MemberList from '@/components/MemberList.vue'
-import { useChannelStore } from '@/stores/channel'
-import { useMessageStore } from '@/stores/message'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue' // reaktivita a životný cyklus
+import { useQuasar } from 'quasar' // prístup k Quasar objektu ($q)
+import AppHeader from '@/components/AppHeader.vue' // hlavička aplikácie
+import ChannelList from '@/components/ChannelList.vue' // zoznam kanálov
+import ChatWindow from '@/components/ChatWindow.vue' // okno so správami
+import CommandInput from '@/components/CommandInput.vue' // vstup pre správy a príkazy
+import MemberList from '@/components/MemberList.vue' // zoznam členov
+import { useChannelStore } from '@/stores/channel' // store s kanálmi
+import { useMessageStore } from '@/stores/message' // store so správami
 
-const $q = useQuasar()
-const channels = useChannelStore()
-const messages = useMessageStore()
+const $q = useQuasar() // Quasar objekt (napr. veľkosť obrazovky)
+const channels = useChannelStore() // inštancia store kanálov
+const messages = useMessageStore() // inštancia store správ
 
-const leftOpen = ref(false)
-const rightOpen = ref(false)
-const inputRef = ref(null)
+const leftOpen = ref(false) // je ľavý panel otvorený?
+const rightOpen = ref(false) // je pravý panel otvorený?
+const inputRef = ref(null) // odkaz na komponent CommandInput
 
+// vypočíta výšku stránky: celá výška okna mínus hlavička a pätička (offset)
 const pageStyle = (offset) => ({ height: offset ? `calc(100vh - ${offset}px)` : '100vh' })
 
 function onSelect() {
-  if ($q.screen.lt.md) leftOpen.value = false
+  // zavolá sa po výbere kanála
+  if ($q.screen.lt.md) leftOpen.value = false // na malej obrazovke zavrie ľavý panel
 }
 
 function onMention(nick) {
-  inputRef.value?.insertMention(nick)
+  // zavolá sa po kliknutí na člena v zozname
+  inputRef.value?.insertMention(nick) // vloží @nick do vstupného poľa
 }
 
 function onAction(action) {
-  if (action === 'members') rightOpen.value = true
+  // spracuje akciu z vstupného poľa
+  if (action === 'members') rightOpen.value = true // príkaz pre členov otvorí pravý panel
 }
 
 watch(
-  () => messages.totalUnread,
+  // sleduje zmenu hodnoty
+  () => messages.totalUnread, // sledovaná hodnota: počet všetkých neprečítaných správ
   (n) => {
-    document.title = n ? `(${n}) IRC Chat` : 'IRC Chat'
+    // spustí sa pri každej zmene, n je nová hodnota
+    document.title = n ? `(${n}) IRC Chat` : 'IRC Chat' // počet neprečítaných v titulku karty
   },
-  { immediate: true }
+  { immediate: true }, // spustí sa hneď aj pri štarte
 )
 
 onMounted(async () => {
+  // po zobrazení stránky
   if (!channels.activeId) {
-    const first = channels.channels.find((c) => !c.invited)
-    if (first) await channels.setActive(first.id)
+    // ak ešte nie je aktívny žiadny kanál
+    const first = channels.channels.find((c) => !c.invited) // prvý kanál, kde už som členom (nie pozvánka)
+    if (first) await channels.setActive(first.id) // ak taký existuje, aktivuje ho
   } else {
-    await channels.setActive(channels.activeId)
+    // inak už nejaký kanál aktívny je
+    await channels.setActive(channels.activeId) // znova ho aktivuje (obnoví jeho stav)
   }
 })
 
 onBeforeUnmount(() => {
-  document.title = 'IRC Chat'
+  // tesne pred odchodom zo stránky
+  document.title = 'IRC Chat' // vráti pôvodný titulok karty
 })
 </script>

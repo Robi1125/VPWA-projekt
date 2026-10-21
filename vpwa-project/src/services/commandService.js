@@ -2,6 +2,8 @@ import { useChannelStore } from '@/stores/channel'
 import { useMessageStore } from '@/stores/message'
 import { STATUS_META } from '@/stores/user'
 
+// Zoznam všetkých príkazov (názov, spôsob použitia a popis).
+// Používa ho /help a je exportovaný, aby ho vedelo použiť aj UI (napr. našepkávač).
 export const COMMANDS = [
   {
     name: 'join',
@@ -28,70 +30,103 @@ export const COMMANDS = [
 // príkazy, ktoré v 1. fáze ešte nie sú implementované
 const PHASE_2 = ['invite', 'revoke', 'kick']
 
+// Pomocné funkcie na jednotný tvar odpovede:
+// ok   -> { ok: true, info, ...extra }
+// fail -> { ok: false, error }
 const ok = (info = '', extra = {}) => ({ ok: true, info, ...extra })
 const fail = (error) => ({ ok: false, error })
 
+// Overí, že je vybraný kanál. Ak nie, vyhodí chybu
+// (zachytí ju `catch` v execute a zmení na odpoveď typu fail).
 const needChannel = (ctx) => {
   if (!ctx.channelId) throw new Error('Najprv vyber kanál (alebo sa pripoj: /join channelName)')
   return ctx.channelId
 }
 
+// Obsluha jednotlivých príkazov: kľúč = názov príkazu.
+// Každý handler dostane pole argumentov a kontext `ctx`
+// ({ channelId, channels, messages }).
 const HANDLERS = {
+  // /join channelName [private] – pripojenie do kanála alebo jeho vytvorenie
   join([name, flag], ctx) {
+    // názov kanála je povinný
     if (!name) throw new Error('Použitie: /join channelName [private]')
+    // voliteľný druhý parameter môže byť iba "private"
     if (flag && flag.toLowerCase() !== 'private') {
       throw new Error('Neznámy parameter. Použitie: /join channelName [private]')
     }
+    // bez parametra je kanál verejný, s parametrom súkromný
     const type = flag ? 'private' : 'public'
     const r = ctx.channels.join(name, type)
     const label = `#${r.channel.name}`
+    // správa podľa výsledku: vytvorený / už člen / pripojený
     if (r.created)
       return ok(`Kanál ${label} vytvorený (${type === 'private' ? 'súkromný' : 'verejný'})`)
     if (r.already) return ok(`Už si členom kanála ${label}`)
     return ok(`Pripojený do kanála ${label}`)
   },
 
+  // /quit – správca zruší kanál
+  // (`_args` sa nepoužíva, ale `ctx` musí zostať druhým parametrom)
   quit(_args, ctx) {
     const channelId = needChannel(ctx)
     ctx.channels.quit(channelId)
     return ok('Kanál bol zrušený')
   },
 
+  // /cancel – opustenie kanála (ak odíde správca, kanál zaniká)
   cancel(_args, ctx) {
     const channelId = needChannel(ctx)
+    // zistíme to ešte pred opustením, kým kanál existuje
     const isAdmin = ctx.channels.byId(channelId)?.isAdmin
     ctx.channels.cancel(channelId)
     return ok(isAdmin ? 'Kanál bol zrušený (opustil ho správca)' : 'Opustil si kanál')
   },
 
+  // /list – zobrazí členov kanála
   list(_args, ctx) {
     const channelId = needChannel(ctx)
     const ch = ctx.channels.byId(channelId)
     const members = ctx.channels.members
+    // z každého člena urobíme text: "nick ★ (stav)", ★ = správca
     const line = members
       .map((m) => `${m.nickName}${m.isAdmin ? ' ★' : ''} (${STATUS_META[m.status].label})`)
       .join(', ')
+    // lokálna správa: vidí ju iba používateľ, ktorý zadal príkaz
     ctx.messages.pushLocal(channelId, `Členovia #${ch?.name} [${members.length}]: ${line}`)
+    // `action` je signál pre UI (napr. otvoriť panel členov)
     return ok('', { action: 'members' })
   },
 
+  // /help – zobrazí zoznam príkazov
   help(_args, ctx) {
+    // text sa skladá z poľa COMMANDS
     const text =
       'Príkazy:\n' +
       COMMANDS.map((c) => `${c.usage} – ${c.desc}`).join('\n') +
       '\n@nickName v správe zvýrazní správu danému používateľovi.'
+    // ak je vybraný kanál, zobrazí sa ako lokálna správa v kanáli
     if (ctx.channelId) {
       ctx.messages.pushLocal(ctx.channelId, text)
       return ok()
     }
+    // inak text vrátime v `info` a zobrazí ho UI
     return ok(text)
   },
 }
 
+// Rozloží vstup používateľa na správu alebo príkaz.
+// "Ahoj"            -> { type: 'message', text: 'Ahoj' }
+// "/join general"   -> { type: 'command', name: 'join', args: ['general'] }
 export function parseInput(raw) {
+  // zabezpečíme text a odstránime medzery na okrajoch
   const text = String(raw ?? '').trim()
+  // ak nezačína znakom "/", ide o bežnú správu
   if (!text.startsWith('/')) return { type: 'message', text }
+  // odrežeme "/" a rozdelíme podľa medzier;
+  // prvé slovo je názov príkazu, ostatné sú argumenty
   const [name = '', ...args] = text.slice(1).split(/\s+/)
+  // názov prevedieme na malé písmená (/JOIN = /join)
   return { type: 'command', name: name.toLowerCase(), args }
 }
 
@@ -101,20 +136,26 @@ export function parseInput(raw) {
  */
 export function execute(raw, { channelId = null } = {}) {
   const parsed = parseInput(raw)
+  // store-y získavame až vo vnútri funkcie, keď je Pinia už aktívna
   const channels = useChannelStore()
   const messages = useMessageStore()
 
   try {
+    // bežná správa: potrebujeme vybraný kanál
     if (parsed.type === 'message') {
       if (!channelId) return fail('Najprv sa pripoj do kanála: /join channelName')
       messages.send(channelId, parsed.text)
       return ok()
     }
+    // príkazy z 2. fázy zatiaľ nie sú dostupné
     if (PHASE_2.includes(parsed.name)) return fail(`Príkaz /${parsed.name} bude dostupný v 2. fáze`)
+    // nájdeme obslužnú funkciu podľa názvu príkazu
     const handler = HANDLERS[parsed.name]
     if (!handler) return fail(`Neznámy príkaz /${parsed.name}. Skús /help`)
+    // spustíme handler s argumentmi a kontextom
     return handler(parsed.args, { channelId, channels, messages })
   } catch (e) {
+    // chyby vyhodené v handleroch (throw) zmeníme na odpoveď typu fail
     return fail(e?.message || 'Nastala chyba')
   }
 }

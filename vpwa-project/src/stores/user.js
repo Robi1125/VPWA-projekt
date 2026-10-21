@@ -1,44 +1,46 @@
-import { defineStore } from 'pinia'
-import { useAuthStore } from './auth'
+import { defineStore } from 'pinia' // funkcia na vytvorenie Pinia store
+import { useAuthStore } from './auth' // store s prihláseným používateľom
 
-export const STATUS_META = {
-  online: { label: 'Online', color: 'positive' },
-  dnd: { label: 'Nerušiť', color: 'negative' },
-  offline: { label: 'Offline', color: 'grey-6' },
-}
-export const STATUS_ORDER = ['online', 'dnd', 'offline']
+export const STATUS_META = { // zobrazenie jednotlivých stavov (text a farba)
+  online: { label: 'Online', color: 'positive' }, // dostupný, zelená farba
+  dnd: { label: 'Nerušiť', color: 'negative' }, // nerušiť (Do Not Disturb), červená farba
+  offline: { label: 'Offline', color: 'grey-6' }, // nedostupný, sivá farba
+} // koniec STATUS_META
+export const STATUS_ORDER = ['online', 'dnd', 'offline'] // poradie stavov (menu, zoradenie)
 
-export function avatarColor(nick = '') {
-  let h = 0
-  for (const ch of nick) h = (h * 31 + ch.charCodeAt(0)) % 360
-  return `hsl(${h}, 55%, 45%)`
-}
-export const initials = (nick = '') => nick.slice(0, 2).toUpperCase()
+export function avatarColor(nick = '') { // vytvorí farbu avatara z prezývky
+  let h = 0 // odtieň farby (hue), na začiatku 0
+  for (const ch of nick) h = (h * 31 + ch.charCodeAt(0)) % 360 // jednoduchý hash znakov, výsledok 0-359
+  return `hsl(${h}, 55%, 45%)` // CSS farba: odtieň, sýtosť 55 %, svetlosť 45 %
+} // koniec avatarColor
+export const initials = (nick = '') => nick.slice(0, 2).toUpperCase() // prvé dve písmená veľkými
 
 // regex vzor povolených znakov v prezývke (použitý pri hľadaní @zmienok)
-export const NICK_PATTERN = '[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*'
+export const NICK_PATTERN = '[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*' // znaky, čísla, _ a -, časti oddelené bodkou
 
 // obsahuje text zmienku @nick?
-export function mentionsNick(text = '', nick = '') {
-  if (!nick) return false
+export function mentionsNick(text = '', nick = '') { // zistí, či text zmieňuje danú prezývku
+  if (!nick) return false // bez prezývky nie je čo hľadať
+  // nájde všetky @zmienky v texte, ak žiadna nie je, použije prázdne pole
   const found = text.match(new RegExp(`@${NICK_PATTERN}`, 'g')) ?? []
+  // aspoň jedna zmienka sa musí presne zhodovať s prezývkou (bez ohľadu na veľkosť písmen)
   return found.some((m) => m.slice(1).toLowerCase() === nick.toLowerCase())
-}
+} // koniec mentionsNick
 
-export const useUserStore = defineStore('user', {
-  getters: {
-    status: () => useAuthStore().user?.status ?? 'offline',
-    notifyOnlyMentions: () => !!useAuthStore().user?.notifyOnlyMentions,
-  },
+export const useUserStore = defineStore('user', { // store s unikátnym názvom 'user'
+  getters: { // vypočítané hodnoty (ako computed)
+    status: () => useAuthStore().user?.status ?? 'offline', // stav používateľa, predvolene offline
+    notifyOnlyMentions: () => !!useAuthStore().user?.notifyOnlyMentions, // upozorňovať len na zmienky (true/false)
+  }, // koniec getters
 
-  actions: {
+  actions: { // metódy, ktoré menia stav
     // 1. fáza: stav aj prepínač sa iba zobrazujú, nemajú ďalší účinok
-    setStatus(status) {
-      useAuthStore().user.status = status
-    },
+    setStatus(status) { // nastaví stav prihláseného používateľa
+      useAuthStore().user.status = status // zapíše nový stav do auth store
+    }, // koniec setStatus
 
-    setNotifyOnlyMentions(value) {
-      useAuthStore().user.notifyOnlyMentions = value
-    },
-  },
-})
+    setNotifyOnlyMentions(value) { // nastaví, či chce upozornenia len na zmienky
+      useAuthStore().user.notifyOnlyMentions = value // zapíše hodnotu do auth store
+    }, // koniec setNotifyOnlyMentions
+  }, // koniec actions
+}) // koniec defineStore

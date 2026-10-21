@@ -105,7 +105,7 @@ export const useChannelStore = defineStore('channel', { // export = store je dos
     },
 
     // /cancel – opustí kanál; ak je to správca, kanál zaniká
-    cancel(channelId) {
+    cancel(channelI d) {
       const ch = this.byId(channelId) // nájde kanál
       if (!ch) throw new Error('Kanál neexistuje') // kanál sa nenašiel
       if (ch.isAdmin) return this.quit(channelId) // správca kanál nemôže len opustiť, takže sa zruší
