@@ -48,7 +48,8 @@
 import { computed } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 // avatarColor a initials sa používajú v šablóne; NICK_PATTERN: regex vzor povolených znakov v prezývke
-import { NICK_PATTERN, avatarColor, initials, mentionsNick } from '@/stores/user'
+// MENTION_PATTERN: regex celej @zmienky (pred @ nesmie byť písmeno, aby email nebol zmienka)
+import { MENTION_PATTERN, NICK_PATTERN, avatarColor, initials, mentionsNick } from '@/stores/user'
 
 // Props od rodiča: správa (povinná) a to, či sa má zobraziť hlavička (avatar + meno)
 const props = defineProps({
@@ -58,8 +59,14 @@ const props = defineProps({
 
 const auth = useAuthStore()
 
-// Zmieňuje správa prihláseného používateľa? (text obsahuje @mojNick)
-const mentionsMe = computed(() => mentionsNick(props.message.text, auth.user?.nickName))
+// Je správa adresovaná prihlásenému používateľovi?
+// Správy zo servera majú pole `mentions` (id adresátov, ktorí sú členmi kanála);
+// lokálne správy a rozpísaný text ho nemajú, tam sa hľadá @mojNick priamo v texte.
+const mentionsMe = computed(() =>
+  Array.isArray(props.message.mentions)
+    ? props.message.mentions.includes(auth.user?.id)
+    : mentionsNick(props.message.text, auth.user?.nickName)
+)
 
 // Čas správy vo formáte hodiny:minúty (slovenské nastavenia)
 const time = computed(() =>
@@ -73,14 +80,14 @@ const parts = computed(() => {
   const myNick = `@${auth.user?.nickName ?? ''}`.toLowerCase()
   return text
     // Zátvorky v regexe zachovajú zmienky vo výsledku rozdelenia
-    .split(new RegExp(`(@${NICK_PATTERN})`, 'g'))
+    .split(new RegExp(`(${MENTION_PATTERN})`, 'g'))
     // Odstránime prázdne reťazce (vznikajú napr. keď správa začína zmienkou)
     .filter((t) => t !== '')
     .map((t) => {
       // Je táto časť skutočná zmienka? (celá časť zodpovedá vzoru prezývky)
       const mention = t.startsWith('@') && new RegExp(`^@${NICK_PATTERN}$`).test(t)
-      // self = zmienka sa týka práve mňa
-      return { text: t, mention, self: mention && t.toLowerCase() === myNick }
+      // self = zmienka sa týka práve mňa (iba ak je mi správa naozaj adresovaná)
+      return { text: t, mention, self: mention && mentionsMe.value && t.toLowerCase() === myNick }
     })
 })
 </script>

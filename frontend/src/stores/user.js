@@ -17,12 +17,15 @@ export const initials = (nick = '') => nick.slice(0, 2).toUpperCase() // prvé d
 
 // regex vzor povolených znakov v prezývke (použitý pri hľadaní @zmienok)
 export const NICK_PATTERN = '[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*' // znaky, čísla, _ a -, časti oddelené bodkou
+// celá @zmienka: pred @ nesmie byť písmeno/číslo, takže email "bob@irc.sk" nie je zmienka
+// (rovnaký vzor ako MENTION_RE na backende v services/message_service.ts)
+export const MENTION_PATTERN = `(?<![A-Za-z0-9_.-])@${NICK_PATTERN}`
 
 // obsahuje text zmienku @nick?
 export function mentionsNick(text = '', nick = '') { // zistí, či text zmieňuje danú prezývku
   if (!nick) return false // bez prezývky nie je čo hľadať
   // nájde všetky @zmienky v texte, ak žiadna nie je, použije prázdne pole
-  const found = text.match(new RegExp(`@${NICK_PATTERN}`, 'g')) ?? []
+  const found = text.match(new RegExp(MENTION_PATTERN, 'g')) ?? []
   // aspoň jedna zmienka sa musí presne zhodovať s prezývkou (bez ohľadu na veľkosť písmen)
   return found.some((m) => m.slice(1).toLowerCase() === nick.toLowerCase())
 } // koniec mentionsNick
