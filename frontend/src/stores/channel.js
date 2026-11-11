@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia' // defineStore vytvorí Pinia store (centrálne úložisko dát)
-import { nextId } from '@/services/localId' // nextId = vráti nové jedinečné id (dočasne, kým kanály nevytvára backend)
+import { api, apiError } from '@/services/api' // api = axios pre backend, apiError = text chyby pre používateľa
 import { useAuthStore } from './auth' // store s prihláseným používateľom
 import { useMessageStore } from './message' // store so správami
 
@@ -14,12 +14,25 @@ const sortChannels = (list) =>
     (a, b) => Number(b.invited) - Number(a.invited) || b.lastActivityAt - a.lastActivityAt,
   )
 
+// kanál zo servera -> kanál v aplikácii; server posiela časy ako text (ISO), appka počíta s číslom (ms)
+const fromServer = (c) => ({
+  ...c, // všetky polia zo servera: id, name, type, adminId, isAdmin, invited, members
+  lastActivityAt: Date.parse(c.lastActivityAt), // text -> milisekundy, aby fungovalo zoradenie
+  createdAt: Date.parse(c.createdAt),
+})
+
+// chyba z backendu -> text pre používateľa
+function channelError(e, fallback) {
+  const err = e.response?.data?.errors?.[0] // prvá chyba: { message, field?, rule? }
+  if (err?.field === 'name') return 'Názov kanála: 1–30 znakov (písmená, čísla, _ - .)' // zlý názov (validátor vracia anglický text)
+  return apiError(e, fallback) // iná chyba: text zo servera, alebo všeobecná správa
+}
+
 export const useChannelStore = defineStore('channel', {
   // export = store je dostupný aj v iných súboroch; 'channel' = jedinečný názov store
   state: () => ({
     // stav = ukladané údaje
-    channels: [], // kanály, v ktorých som členom
-    others: [], // existujúce verejné kanály, v ktorých nie som
+    channels: [], // kanály, v ktorých som členom, a pozvánky
     activeId: null, // id práve otvoreného kanála (null = žiadny)
   }),
 
@@ -35,18 +48,32 @@ export const useChannelStore = defineStore('channel', {
       const ch = this.active // otvorený kanál
       if (!ch) return [] // ak nie je otvorený žiadny, vráti prázdne pole
       const me = useAuthStore().user // prihlásený používateľ
-      return ch.members.map((id) => {
-        // z poľa id urobí pole objektov používateľov
-        // DOČASNE poznáme len seba; ostatných členov doplní backend (zoznam členov kanála)
-        const u = id === me.id ? me : { id, nickName: `user${id}`, status: 'offline' }
-        return { ...u, isAdmin: ch.adminId === id } // kópia používateľa + príznak, či je správcom kanála
-      })
+      return ch.members.map((m) => ({
+        // server posiela členov ako { id, nickName, status }
+        ...m, // kópia člena
+        status: m.id === me.id ? me.status : m.status, // svoj stav beriem z aktuálneho nastavenia (mení sa hneď)
+        isAdmin: ch.adminId === m.id, // príznak, či je správcom kanála
+      }))
     },
   },
 
   actions: {
     // actions = funkcie, ktoré menia stav; "this" je tento store
-    setActive(id) {
+
+    // načíta zoznam mojich kanálov zo servera (pri štarte, po zmenách a pravidelne)
+    async fetch() {
+      const { data } = await api.get('/channels') // GET /api/v1/channels -> { data: [kanály] }
+      const fresh = data.data.map(fromServer) // prevod časov
+      const messages = useMessageStore() // store so správami
+      // kanály, ktoré zo zoznamu zmizli (vyhodenie, zrušenie, 30 dní bez aktivity), zabudneme aj so správami
+      for (const old of this.channels) {
+        if (!fresh.some((c) => c.id === old.id)) messages.forget(old.id)
+      }
+      this.channels = sortChannels(fresh) // uloží a zoradí
+      if (this.activeId != null && !this.byId(this.activeId)) this.activeId = null // otvorený kanál už neexistuje
+    },
+
+    async setActive(id) {
       // otvorí kanál s daným id
       this.activeId = id // zapamätá si otvorený kanál
       if (id == null) return // == null zachytí aj null aj undefined; nie je čo ďalej robiť
@@ -54,10 +81,20 @@ export const useChannelStore = defineStore('channel', {
       const ch = this.byId(id) // nájde kanál
       if (ch?.invited) {
         // ?. = ak kanál neexistuje, nevznikne chyba; podmienka platí, ak išlo o pozvánku
-        // pozvánka bola "videná" – zvýraznenie a topovanie zmizne
-        ch.invited = false // pozvánka už nie je nová
-        this.channels = sortChannels(this.channels) // kanál stratil prednosť, zoznam sa preusporiada
+        // otvorenie pozvánky = jej prijatie: server z nej urobí členstvo
+        try {
+          const { data } = await api.post(`/channels/${id}/accept`) // POST /channels/:id/accept -> kanál už ako člen
+          this.upsert(fromServer(data.data)) // nahradí pozvánku skutočným kanálom (zmizne zvýraznenie)
+        } catch {
+          // pozvánka medzitým zanikla (správca ju odobral, kanál sa zrušil): obnovíme zoznam zo servera
+          await this.fetch().catch(() => {})
+        }
       }
+    },
+
+    // vloží kanál do zoznamu, alebo nahradí existujúci s rovnakým id; zoznam zoradí
+    upsert(channel) {
+      this.channels = sortChannels([...this.channels.filter((c) => c.id !== channel.id), channel])
     },
 
     // aktualizácia zoznamu pri novej správe
@@ -69,74 +106,64 @@ export const useChannelStore = defineStore('channel', {
     },
 
     // /join channelName [private] – vstúpi do kanála, alebo ho vytvorí, ak neexistuje
-    join(name, type = 'public') {
+    async join(name, type = 'public') {
       // type má predvolenú hodnotu 'public'
       name = String(name ?? '').trim() // zmení na text (null -> ''), odstráni medzery na okrajoch
       if (!CHANNEL_RE.test(name)) {
         // názov nevyhovuje pravidlu
         throw new Error('Názov kanála: 1–30 znakov (písmená, čísla, _ - .)') // chyba preruší funkciu; volajúci ju zachytí cez try/catch
       }
-      const me = useAuthStore().user // prihlásený používateľ
-      const sameName = (c) => c.name.toLowerCase() === name.toLowerCase() // porovná názov kanála bez ohľadu na veľké/malé písmená
-
-      const mine = this.channels.find(sameName) // hľadá medzi mojimi kanálmi
-      if (mine) {
-        // už som členom
-        this.setActive(mine.id) // len ho otvorí
-        return { channel: mine, created: false, already: true } // already = už som tam bol
+      let result // odpoveď servera: { channel, created, already }
+      try {
+        const { data } = await api.post('/channels/join', { name, type }) // server kanál vytvorí, alebo ma do neho pridá
+        result = data.data
+      } catch (e) {
+        // napr. súkromný kanál bez pozvánky, alebo zákaz vstupu po vyhodení
+        throw new Error(channelError(e, 'Pripojenie do kanála zlyhalo'), { cause: e })
       }
-
-      let channel = this.others.find(sameName) // hľadá medzi verejnými kanálmi, v ktorých nie som
-      const created = !channel // ak sa nenašiel, bude treba vytvoriť nový
-      if (channel) {
-        // kanál existuje, ale nie som člen
-        this.others = this.others.filter((c) => c.id !== channel.id) // odstráni ho zo zoznamu cudzích kanálov
-        channel.members.push(me.id) // pridá ma medzi členov
-      } else {
-        // kanál neexistuje, vytvorí sa nový
-        channel = {
-          id: nextId(), // nové jedinečné id
-          name, // názov (skrátený zápis name: name)
-          type: type === 'private' ? 'private' : 'public', // súkromný len ak je to presne 'private', inak verejný
-          adminId: me.id, // správcom som ja
-          isAdmin: true, // som správca
-          invited: false, // nejde o pozvánku
-          members: [me.id], // zatiaľ som jediný člen
-          lastActivityAt: Date.now(), // aktuálny čas v milisekundách
-        }
+      const channel = fromServer(result.channel) // prevod časov
+      this.upsert(channel) // pridá kanál do zoznamu (alebo obnoví jeho údaje)
+      if (!result.already) {
+        // systémovú správu pridáme iba pri skutočnom vytvorení alebo vstupe
+        const me = useAuthStore().user // prihlásený používateľ
+        useMessageStore().pushLocal(
+          // vloží systémovú správu do kanála
+          channel.id, // do ktorého kanála
+          `Používateľ ${me.nickName} ${result.created ? 'vytvoril kanál' : 'vstúpil do kanála'}`, // text závisí od toho, či kanál vznikol, alebo som doň len vstúpil
+        )
       }
-      this.channels = sortChannels([...this.channels, channel]) // pridá kanál k mojim a zoradí
-      useMessageStore().pushLocal(
-        // vloží systémovú správu do kanála
-        channel.id, // do ktorého kanála
-        `Používateľ ${me.nickName} ${created ? 'vytvoril kanál' : 'vstúpil do kanála'}`, // text závisí od toho, či kanál vznikol, alebo som doň len vstúpil
-      )
-      this.setActive(channel.id) // otvorí kanál
-      return { channel, created } // vráti výsledok volajúcemu (napr. na zobrazenie hlášky)
+      await this.setActive(channel.id) // otvorí kanál
+      return { channel, created: result.created, already: result.already } // vráti výsledok volajúcemu (napr. na zobrazenie hlášky)
     },
 
     // /cancel – opustí kanál; ak je to správca, kanál zaniká
-    cancel(channelId) {
+    async cancel(channelId) {
       const ch = this.byId(channelId) // nájde kanál
       if (!ch) throw new Error('Kanál neexistuje') // kanál sa nenašiel
-      if (ch.isAdmin) return this.quit(channelId) // správca kanál nemôže len opustiť, takže sa zruší
-
-      const me = useAuthStore().user // prihlásený používateľ
-      ch.members = ch.members.filter((id) => id !== me.id) // odstráni ma zo zoznamu členov
-      this.channels = this.channels.filter((c) => c.id !== channelId) // odstráni kanál z mojich kanálov
-      // verejný kanál existuje ďalej, dá sa doň vrátiť cez /join
-      if (ch.type === 'public')
-        this.others.push(ch) // verejný kanál ide medzi cudzie kanály
-      else useMessageStore().forget(channelId) // súkromný kanál: zabudne jeho správy
-      if (this.activeId === channelId) this.activeId = null // ak bol práve otvorený, zruší výber
+      try {
+        await api.post(`/channels/${channelId}/leave`) // server ma odstráni z kanála (správcovi kanál zruší)
+      } catch (e) {
+        throw new Error(apiError(e, 'Opustenie kanála zlyhalo'), { cause: e })
+      }
+      this.drop(channelId) // odstráni kanál z mojho zoznamu
     },
 
     // zrušenie kanála – iba správca
-    quit(channelId) {
+    async quit(channelId) {
       const ch = this.byId(channelId) // nájde kanál
       if (!ch) throw new Error('Kanál neexistuje') // kanál sa nenašiel
-      if (!ch.isAdmin) throw new Error('Kanál môže zrušiť iba správca') // nie som správca, chyba
-      this.channels = this.channels.filter((c) => c.id !== channelId) // odstráni kanál z mojich kanálov
+      if (!ch.isAdmin) throw new Error('Kanál môže zrušiť iba správca') // nie som správca, chyba (server to overí tiež)
+      try {
+        await api.delete(`/channels/${channelId}`) // server kanál zmaže aj s históriou správ
+      } catch (e) {
+        throw new Error(apiError(e, 'Zrušenie kanála zlyhalo'), { cause: e })
+      }
+      this.drop(channelId) // odstráni kanál z mojho zoznamu
+    },
+
+    // odstráni kanál z mojho zoznamu a zabudne jeho správy
+    drop(channelId) {
+      this.channels = this.channels.filter((c) => c.id !== channelId) // kanál zmizne zo zoznamu
       useMessageStore().forget(channelId) // zabudne správy kanála
       if (this.activeId === channelId) this.activeId = null // ak bol otvorený, zruší výber
     },

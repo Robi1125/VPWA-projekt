@@ -92,8 +92,19 @@ watch(
   { immediate: true }, // spustí sa hneď aj pri štarte
 )
 
+// DOČASNE: kým nie je WebSocket, obnovujeme zoznam kanálov (nové pozvánky, vyhodenie) každých 15 s
+const REFRESH_MS = 15000
+let refreshTimer = null // id časovača, aby sa dal zrušiť
+const refresh = () => channels.fetch().catch(() => {}) // chyba siete nemá zhodiť aplikáciu
+
 onMounted(async () => {
   // po zobrazení stránky
+  try {
+    await channels.fetch() // načíta kanály prihláseného používateľa zo servera
+  } catch {
+    $q.notify({ type: 'negative', message: 'Kanály sa nepodarilo načítať' })
+  }
+  refreshTimer = setInterval(refresh, REFRESH_MS) // pravidelné obnovenie
   if (!channels.activeId) {
     // ak ešte nie je aktívny žiadny kanál
     const first = channels.channels.find((c) => !c.invited) // prvý kanál, kde už som členom (nie pozvánka)
@@ -106,6 +117,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   // tesne pred odchodom zo stránky
+  clearInterval(refreshTimer) // zastaví pravidelné obnovovanie
   document.title = 'IRC Chat' // vráti pôvodný titulok karty
 })
 </script>

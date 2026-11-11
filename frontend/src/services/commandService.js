@@ -48,7 +48,7 @@ const needChannel = (ctx) => {
 // ({ channelId, channels, messages }).
 const HANDLERS = {
   // /join channelName [private] – pripojenie do kanála alebo jeho vytvorenie
-  join([name, flag], ctx) {
+  async join([name, flag], ctx) {
     // názov kanála je povinný
     if (!name) throw new Error('Použitie: /join channelName [private]')
     // voliteľný druhý parameter môže byť iba "private"
@@ -57,7 +57,7 @@ const HANDLERS = {
     }
     // bez parametra je kanál verejný, s parametrom súkromný
     const type = flag ? 'private' : 'public'
-    const r = ctx.channels.join(name, type)
+    const r = await ctx.channels.join(name, type) // čaká na server
     const label = `#${r.channel.name}`
     // správa podľa výsledku: vytvorený / už člen / pripojený
     if (r.created)
@@ -68,18 +68,18 @@ const HANDLERS = {
 
   // /quit – správca zruší kanál
   // (`_args` sa nepoužíva, ale `ctx` musí zostať druhým parametrom)
-  quit(_args, ctx) {
+  async quit(_args, ctx) {
     const channelId = needChannel(ctx)
-    ctx.channels.quit(channelId)
+    await ctx.channels.quit(channelId)
     return ok('Kanál bol zrušený')
   },
 
   // /cancel – opustenie kanála (ak odíde správca, kanál zaniká)
-  cancel(_args, ctx) {
+  async cancel(_args, ctx) {
     const channelId = needChannel(ctx)
     // zistíme to ešte pred opustením, kým kanál existuje
     const isAdmin = ctx.channels.byId(channelId)?.isAdmin
-    ctx.channels.cancel(channelId)
+    await ctx.channels.cancel(channelId)
     return ok(isAdmin ? 'Kanál bol zrušený (opustil ho správca)' : 'Opustil si kanál')
   },
 
@@ -134,7 +134,7 @@ export function parseInput(raw) {
  * Spracuje vstup z príkazového riadku – správu alebo príkaz.
  * Vracia { ok, info?, error?, action? }
  */
-export function execute(raw, { channelId = null } = {}) {
+export async function execute(raw, { channelId = null } = {}) {
   const parsed = parseInput(raw)
   // store-y získavame až vo vnútri funkcie, keď je Pinia už aktívna
   const channels = useChannelStore()
@@ -153,7 +153,7 @@ export function execute(raw, { channelId = null } = {}) {
     const handler = HANDLERS[parsed.name]
     if (!handler) return fail(`Neznámy príkaz /${parsed.name}. Skús /help`)
     // spustíme handler s argumentmi a kontextom
-    return handler(parsed.args, { channelId, channels, messages })
+    return await handler(parsed.args, { channelId, channels, messages }) // await: chyby z asynchrónnych handlerov zachytí catch nižšie
   } catch (e) {
     // chyby vyhodené v handleroch (throw) zmeníme na odpoveď typu fail
     return fail(e?.message || 'Nastala chyba')
