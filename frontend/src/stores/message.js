@@ -1,15 +1,23 @@
 import { defineStore } from 'pinia' // funkcia na vytvorenie Pinia store
-import { Notify } from 'quasar' // Quasar notifikácie (toast správy)
-import { nextId } from '@/services/localId' // generátor unikátnych ID (dočasne, kým správy neukladá backend)
-import { useAuthStore } from './auth' // store s prihláseným používateľom
+import { api, apiError } from '@/services/api' // api = axios pre backend, apiError = text chyby pre používateľa
+import { nextId } from '@/services/localId' // generátor id pre lokálne (systémové) správy
 import { useChannelStore } from './channel' // store s kanálmi
-import { mentionsNick } from './user' // kontrola, či text obsahuje @nick
 
-const PREVIEW_LEN = 90 // max. dĺžka náhľadu správy v notifikácii
+export const MAX_MESSAGE_LENGTH = 2000 // rovnaký limit ako na backende (validators/message.ts)
+
+// správa zo servera -> správa v aplikácii; server posiela čas ako text (ISO), appka počíta s číslom (ms)
+const fromServer = (m) => ({ ...m, createdAt: Date.parse(m.createdAt) })
+
+// chyba z backendu -> text pre používateľa
+function sendError(e) {
+  const err = e.response?.data?.errors?.[0] // prvá chyba: { message, field?, rule? }
+  if (err?.field === 'text') return `Správa musí mať 1–${MAX_MESSAGE_LENGTH} znakov` // validátor vracia anglický text
+  return apiError(e, 'Správu sa nepodarilo odoslať') // iná chyba: text zo servera, alebo všeobecná správa
+}
 
 export const useMessageStore = defineStore('message', { // store s unikátnym názvom 'message'
   state: () => ({ // stav store ako funkcia vracajúca objekt
-    // { [channelId]: [správy] }
+    // { [channelId]: [správy] } – správy zo servera aj lokálne systémové, zoradené podľa času
     byChannel: {}, // správy rozdelené podľa kanála
     // { [channelId]: [{ userId, nick, text }] } – kto práve píše (naplní sa cez WebSocket)
     typing: {}, // kto práve píše v danom kanáli
@@ -25,40 +33,69 @@ export const useMessageStore = defineStore('message', { // store s unikátnym n�
   }, // koniec getters
 
   actions: { // metódy, ktoré menia stav
-    send(channelId, text) { // odošle novú správu do kanála
-      const me = useAuthStore().user // aktuálne prihlásený používateľ
-      const channels = useChannelStore() // prístup k store kanálov
-      const m = { // objekt novej správy
-        id: nextId(), // unikátne ID správy
-        channelId, // ID kanála, kam správa patrí
-        authorId: me.id, // ID autora
-        authorNick: me.nickName, // prezývka autora
-        text, // samotný text správy
-        createdAt: Date.now(), // čas vytvorenia v milisekundách
-      }   // koniec objektu správy
-      // ak pre kanál ešte neexistuje pole, vytvorí sa prázdne, potom sa pridá správa
-      ;(this.byChannel[channelId] ??= []).push(m)
-      channels.touch(channelId, m) // aktualizuje kanál (posledná správa/aktivita)
-
-      // ukážka notifikácie: správa adresovaná mne samému (@mojNick)
-      if (mentionsNick(text, me.nickName)) { // správa obsahuje moju zmienku
-        Notify.create({ // zobrazí toast notifikáciu
-          icon: 'chat', // ikona chatu
-          // autor, názov kanála (?. ochráni pred neexistujúcim kanálom)
-          message: `${m.authorNick} • #${channels.byId(channelId)?.name} (pre teba)`,
-          // ak je text dlhší ako limit, skráti sa a pridá sa "…"
-          caption: text.length > PREVIEW_LEN ? text.slice(0, PREVIEW_LEN - 1).trimEnd() + '…' : text,
-          timeout: 6000, // notifikácia zmizne po 6 sekundách
-        }) // koniec Notify.create
-      } // koniec podmienky
-      return m // vráti vytvorenú správu volajúcemu
+    // odošle správu do kanála na server; vráti uloženú správu, pri chybe vyhodí Error
+    async send(channelId, text) {
+      text = String(text ?? '').trim() // odstráni medzery na okrajoch (rovnako ako backend)
+      if (!text) throw new Error('Správa je prázdna') // prázdnu správu neposielame
+      if (text.length > MAX_MESSAGE_LENGTH) {
+        throw new Error(`Správa môže mať najviac ${MAX_MESSAGE_LENGTH} znakov`)
+      }
+      let saved // správa uložená na serveri (s id z databázy)
+      try {
+        const { data } = await api.post(`/channels/${channelId}/messages`, { text }) // POST /channels/:id/messages -> { data: správa }
+        saved = fromServer(data.data)
+      } catch (e) {
+        // napr. už nie som členom kanála (vyhodenie), kanál zanikol, alebo server nie je dostupný
+        if (e.response?.status === 403 || e.response?.status === 404) {
+          useChannelStore().fetch().catch(() => {}) // zoznam kanálov sa zosúladí so serverom
+        }
+        throw new Error(sendError(e), { cause: e })
+      }
+      this.merge(channelId, [saved]) // správa sa hneď zobrazí (bez čakania na obnovenie)
+      return saved // vráti vytvorenú správu volajúcemu
     }, // koniec send
+
+    // načíta správy kanála zo servera:
+    //  - ešte žiadne nemáme -> posledných 50 správ
+    //  - už nejaké máme     -> iba novšie, než je posledná známa (doťahovanie nových)
+    async sync(channelId) {
+      if (channelId == null) return // nie je vybraný žiadny kanál
+      const known = this.serverMessages(channelId) // správy, ktoré už pochádzajú zo servera
+      const params = known.length ? { after: known[known.length - 1].id } : {} // kurzor = id poslednej známej správy
+      try {
+        const { data } = await api.get(`/channels/${channelId}/messages`, { params }) // GET /channels/:id/messages -> { data: [správy], hasMore }
+        this.merge(channelId, data.data.map(fromServer))
+      } catch (e) {
+        // nie som už členom (vyhodenie) alebo kanál zanikol: obnovíme zoznam kanálov; ostatné chyby (sieť) ticho ignorujeme,
+        // lebo sa to skúsi pri ďalšom obnovení
+        if (e.response?.status === 403 || e.response?.status === 404) {
+          await useChannelStore().fetch().catch(() => {})
+        }
+      }
+    }, // koniec sync
+
+    // správy kanála, ktoré pochádzajú zo servera (bez lokálnych systémových), podľa id
+    serverMessages(channelId) {
+      return (this.byChannel[channelId] ?? []).filter((m) => !m.local)
+    },
+
+    // pridá správy do kanála; duplicity (rovnaké id) preskočí a zoznam zoradí podľa času
+    merge(channelId, incoming) {
+      const list = (this.byChannel[channelId] ??= []) // ak pre kanál ešte neexistuje pole, vytvorí sa prázdne
+      const have = new Set(list.map((m) => m.id)) // id správ, ktoré už máme
+      const added = incoming.filter((m) => !have.has(m.id)) // iba nové
+      if (!added.length) return // nič nové
+      // sort je stabilný: lokálne správy a správy s rovnakým časom zostanú v pôvodnom poradí
+      this.byChannel[channelId] = [...list, ...added].sort((a, b) => a.createdAt - b.createdAt)
+      const last = added[added.length - 1] // najnovšia z pridaných
+      useChannelStore().touch(channelId, last) // kanál sa v zozname posunie navrch
+    }, // koniec merge
 
     // systémová správa v kanáli – napr. výstup /list, /help alebo "vytvoril kanál"
     pushLocal(channelId, text) { // pridá lokálnu systémovú správu
       // vytvorí pole pre kanál, ak chýba, a pridá doň systémovú správu
       ;(this.byChannel[channelId] ??= []).push({
-        id: nextId(), // unikátne ID správy
+        id: nextId(), // unikátne ID správy ("local-N")
         channelId, // ID kanála
         local: true, // správa je len lokálna (nikam sa neposiela)
         system: true, // označenie systémovej správy (iný vzhľad)

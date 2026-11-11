@@ -144,7 +144,7 @@ export async function execute(raw, { channelId = null } = {}) {
     // bežná správa: potrebujeme vybraný kanál
     if (parsed.type === 'message') {
       if (!channelId) return fail('Najprv sa pripoj do kanála: /join channelName')
-      messages.send(channelId, parsed.text)
+      await messages.send(channelId, parsed.text) // čaká na server; chyba (napr. už nie som člen) sa zachytí nižšie
       return ok()
     }
     // príkazy z 2. fázy zatiaľ nie sú dostupné

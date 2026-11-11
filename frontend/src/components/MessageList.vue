@@ -119,7 +119,12 @@ const lastMessage = computed(() => items.value[items.value.length - 1]) // posle
 watch(
   () => lastMessage.value?.id, // sledujeme ID poslednej správy; ?. zabráni chybe, ak správa neexistuje
   async (id, oldId) => { // callback s novým a starým ID; zmení sa pri príchode novej správy
-    if (id === undefined || oldId === undefined) return // prvé načítanie (zoznam bol prázdny), nie nová správa -> končíme
+    if (id === undefined) return // zoznam je prázdny, nie je čo robiť
+    if (oldId === undefined) { // prvé načítanie správ zo servera (zoznam bol prázdny) -> začneme pri najnovších
+      await nextTick() // počkáme na vykreslenie správ
+      scrollToBottom() // odrolujeme na koniec
+      return
+    }
     const mine = lastMessage.value?.authorId === auth.user?.id // je posledná správa moja?
     if (atBottom.value || mine || lastMessage.value?.local) { // sme dole, alebo je správa moja, alebo lokálna (ešte neodoslaná)
       await nextTick() // počkáme na vykreslenie novej správy

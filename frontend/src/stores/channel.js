@@ -90,6 +90,10 @@ export const useChannelStore = defineStore('channel', {
           await this.fetch().catch(() => {})
         }
       }
+      if (this.activeId === id && this.byId(id) && !this.byId(id).invited) {
+        // správy kanála načítame zo servera (ak sa medzitým neotvoril iný kanál a nejde o nevybavenú pozvánku)
+        await useMessageStore().sync(id)
+      }
     },
 
     // vloží kanál do zoznamu, alebo nahradí existujúci s rovnakým id; zoznam zoradí
