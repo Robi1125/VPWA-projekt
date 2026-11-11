@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia' // defineStore vytvorí Pinia store (centrálne úložisko dát)
 import { api, apiError, getToken, setToken } from '@/services/api' // api = axios pre backend, token = prihlásenie uložené v localStorage
+import { connectSocket, disconnectSocket } from '@/services/socket' // WebSocket na zmeny v reálnom čase
 import { useChannelStore } from './channel' // store s kanálmi
 import { useMessageStore } from './message' // store so správami
 
@@ -78,6 +79,7 @@ export const useAuthStore = defineStore('auth', { // export = store je dostupný
 
     // zahodí token aj všetky dáta prihláseného používateľa
     clearSession() {
+      disconnectSocket() // po odhlásení už nechceme dostávať žiadne udalosti
       setToken(null)
       useMessageStore().$reset() // vráti store so správami do počiatočného stavu
       useChannelStore().$reset() // vráti store s kanálmi do počiatočného stavu
@@ -87,6 +89,7 @@ export const useAuthStore = defineStore('auth', { // export = store je dostupný
     // nastaví prihláseného používateľa
     startSession(user) {
       this.user = user // { id, firstName, lastName, nickName, email, status, notifyOnlyMentions, ... }
+      if (user.status !== 'offline') connectSocket() // v stave offline správy neprichádzajú
     },
   },
 })

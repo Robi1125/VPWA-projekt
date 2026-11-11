@@ -1,6 +1,7 @@
 import db from '@adonisjs/lucid/services/db'
 import { DateTime } from 'luxon'
 import ApiException from '#exceptions/api_exception'
+import ws from '#services/ws'
 
 // kanál bez novej správy dlhšie ako toto prestáva existovať
 export const INACTIVE_DAYS = 30
@@ -14,8 +15,15 @@ type ChannelType = 'public' | 'private'
  */
 export async function purgeInactiveChannels(): Promise<number> {
   const limit = DateTime.now().minus({ days: INACTIVE_DAYS }).toJSDate()
-  const deleted = await db.from('channels').where('last_activity_at', '<', limit).delete()
-  return Number(deleted)
+  const ids: number[] = await db
+    .from('channels')
+    .where('last_activity_at', '<', limit)
+    .delete()
+    .returning('id')
+    .then((rows) => rows.map((r: { id: number }) => r.id))
+  // členovia zaniknutých kanálov si cez WebSocket obnovia zoznam
+  for (const id of ids) ws.channelDeleted(id)
+  return ids.length
 }
 
 /**

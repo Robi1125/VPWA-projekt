@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia' // funkcia na vytvorenie Pinia store
 import { useAuthStore } from './auth' // store s prihláseným používateľom
+import { connectSocket, disconnectSocket } from '@/services/socket' // WebSocket (stav offline ho odpojí)
 
 export const STATUS_META = { // zobrazenie jednotlivých stavov (text a farba)
   online: { label: 'Online', color: 'positive' }, // dostupný, zelená farba
@@ -37,9 +38,12 @@ export const useUserStore = defineStore('user', { // store s unikátnym názvom 
   }, // koniec getters
 
   actions: { // metódy, ktoré menia stav
-    // 1. fáza: stav aj prepínač sa iba zobrazujú, nemajú ďalší účinok
+    // stav sa zatiaľ neukladá na server; offline odpojí WebSocket, takže neprichádzajú nové správy
     setStatus(status) { // nastaví stav prihláseného používateľa
       useAuthStore().user.status = status // zapíše nový stav do auth store
+      // po návrate z offline sa socket pripojí a doplní zmeškané kanály aj správy (resync)
+      if (status === 'offline') disconnectSocket()
+      else connectSocket()
     }, // koniec setStatus
 
     setNotifyOnlyMentions(value) { // nastaví, či chce upozornenia len na zmienky
