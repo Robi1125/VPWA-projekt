@@ -2,6 +2,7 @@ import { defineStore } from 'pinia' // funkcia na vytvorenie Pinia store
 import { api, apiError } from '@/services/api' // api = axios pre backend, apiError = text chyby pre používateľa
 import { nextId } from '@/services/localId' // generátor id pre lokálne (systémové) správy
 import { useChannelStore } from './channel' // store s kanálmi
+import { useAuthStore } from './auth' // store s prihláseným používateľom
 
 export const MAX_MESSAGE_LENGTH = 2000 // rovnaký limit ako na backende (validators/message.ts)
 
@@ -73,6 +74,27 @@ export const useMessageStore = defineStore('message', { // store s unikátnym n�
         }
       }
     }, // koniec sync
+
+    // nová správa z WebSocketu (udalosť message:new, services/socket.js)
+    receive(raw) {
+      const m = fromServer(raw)
+      const channels = useChannelStore()
+      const me = useAuthStore().user
+      const isActive = channels.activeId === m.channelId // kanál je práve otvorený
+
+      // Správu vložíme iba do kanála, ktorého históriu už máme (alebo je otvorený).
+      // Inak by sync() pri otvorení kanála načítal len správy novšie ako táto a staršie by chýbali.
+      if (isActive || this.serverMessages(m.channelId).length) this.merge(m.channelId, [m])
+      else channels.touch(m.channelId, m) // aspoň posunie kanál navrch zoznamu
+
+      // neprečítané a zmienky počítame iba v neotvorených kanáloch a nie pre vlastné správy
+      if (!isActive && m.authorId !== me?.id) {
+        this.unread[m.channelId] = (this.unread[m.channelId] ?? 0) + 1
+        if (m.mentions?.includes(me?.id)) {
+          this.mentions[m.channelId] = (this.mentions[m.channelId] ?? 0) + 1
+        }
+      }
+    },
 
     // správy kanála, ktoré pochádzajú zo servera (bez lokálnych systémových), podľa id
     serverMessages(channelId) {

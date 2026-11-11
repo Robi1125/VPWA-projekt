@@ -53,12 +53,10 @@ import ChannelList from '@/components/ChannelList.vue' // zoznam kanálov
 import ChatWindow from '@/components/ChatWindow.vue' // okno so správami
 import CommandInput from '@/components/CommandInput.vue' // vstup pre správy a príkazy
 import MemberList from '@/components/MemberList.vue' // zoznam členov
-import { useAuthStore } from '@/stores/auth' // store s prihláseným používateľom
 import { useChannelStore } from '@/stores/channel' // store s kanálmi
 import { useMessageStore } from '@/stores/message' // store so správami
 
 const $q = useQuasar() // Quasar objekt (napr. veľkosť obrazovky)
-const auth = useAuthStore() // inštancia store používateľa
 const channels = useChannelStore() // inštancia store kanálov
 const messages = useMessageStore() // inštancia store správ
 
@@ -94,20 +92,8 @@ watch(
   { immediate: true }, // spustí sa hneď aj pri štarte
 )
 
-// DOČASNE: kým nie je WebSocket, obnovujeme zoznam kanálov (nové pozvánky, vyhodenie) každých 15 s
-const REFRESH_MS = 15000
-let refreshTimer = null // id časovača, aby sa dal zrušiť
-const refresh = () => channels.fetch().catch(() => {}) // chyba siete nemá zhodiť aplikáciu
-
-// DOČASNE: kým nie je WebSocket, nové správy otvoreného kanála doťahujeme každé 3 s
-const MESSAGES_MS = 3000
-let messagesTimer = null // id časovača, aby sa dal zrušiť
-const pullMessages = () => {
-  // v stave offline nové správy neprichádzajú
-  if (auth.user?.status === 'offline') return
-  messages.sync(channels.activeId)
-}
-
+// Nové správy a zmeny kanálov prichádzajú cez WebSocket (services/socket.js),
+// stránka si preto dáta načíta iba raz pri zobrazení.
 onMounted(async () => {
   // po zobrazení stránky
   try {
@@ -115,8 +101,6 @@ onMounted(async () => {
   } catch {
     $q.notify({ type: 'negative', message: 'Kanály sa nepodarilo načítať' })
   }
-  refreshTimer = setInterval(refresh, REFRESH_MS) // pravidelné obnovenie
-  messagesTimer = setInterval(pullMessages, MESSAGES_MS) // pravidelné doťahovanie správ
   if (!channels.activeId) {
     // ak ešte nie je aktívny žiadny kanál
     const first = channels.channels.find((c) => !c.invited) // prvý kanál, kde už som členom (nie pozvánka)
@@ -129,8 +113,6 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   // tesne pred odchodom zo stránky
-  clearInterval(refreshTimer) // zastaví pravidelné obnovovanie
-  clearInterval(messagesTimer) // zastaví doťahovanie správ
   document.title = 'IRC Chat' // vráti pôvodný titulok karty
 })
 </script>

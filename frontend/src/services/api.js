@@ -1,7 +1,8 @@
 import axios from 'axios'
 
-// adresa AdonisJS backendu (node ace serve beží na porte 3333)
-const API_URL = 'http://localhost:3333/api/v1'
+// adresa AdonisJS backendu (node ace serve beží na porte 3333); na nej beží aj WebSocket
+export const SERVER_URL = 'http://localhost:3333'
+const API_URL = `${SERVER_URL}/api/v1`
 
 // pod týmto kľúčom je v localStorage uložený prístupový token prihláseného používateľa
 const TOKEN_KEY = 'irc_token'

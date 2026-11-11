@@ -92,7 +92,7 @@ export async function invite(actorId: number, channelId: number, nickName: strin
         .where({ channel_id: channelId, user_id: target.id })
         .update({ status: 'invited', invited_by: actorId, joined_at: null })
       await clearVotes(trx, channelId, target.id)
-      return { nickName: target.nickName, restored: true }
+      return { userId: target.id, nickName: target.nickName, restored: true }
     }
 
     await trx.table('channel_members').insert({
@@ -101,7 +101,7 @@ export async function invite(actorId: number, channelId: number, nickName: strin
       status: 'invited',
       invited_by: actorId,
     })
-    return { nickName: target.nickName, restored: false }
+    return { userId: target.id, nickName: target.nickName, restored: false }
   })
 }
 
@@ -130,7 +130,7 @@ export async function revoke(actorId: number, channelId: number, nickName: strin
 
     await trx.from('channel_members').where({ channel_id: channelId, user_id: target.id }).delete()
     await clearVotes(trx, channelId, target.id)
-    return { nickName: target.nickName }
+    return { userId: target.id, nickName: target.nickName }
   })
 }
 
@@ -171,7 +171,7 @@ export async function kick(actorId: number, channelId: number, nickName: string)
 
       if (isAdmin) {
         await ban()
-        return { nickName: target.nickName, banned: true, votes: null }
+        return { userId: target.id, nickName: target.nickName, banned: true, votes: null }
       }
 
       if (channel.type === 'private') {
@@ -194,9 +194,9 @@ export async function kick(actorId: number, channelId: number, nickName: string)
 
       if (votes >= KICK_VOTES_TO_BAN) {
         await ban()
-        return { nickName: target.nickName, banned: true, votes }
+        return { userId: target.id, nickName: target.nickName, banned: true, votes }
       }
-      return { nickName: target.nickName, banned: false, votes }
+      return { userId: target.id, nickName: target.nickName, banned: false, votes }
     })
   } catch (e) {
     // porušenie unikátneho indexu = tento člen už za vyhodenie hlasoval
