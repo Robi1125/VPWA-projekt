@@ -35,3 +35,15 @@ router
       .use(middleware.auth())
   })
   .prefix('/api/v1')
+
+router
+  .group(() => {
+    router.get('/', [controllers.Channels, 'index'])
+    router.post('join', [controllers.Channels, 'join'])
+    router.post(':id/accept', [controllers.Channels, 'accept']).where('id', router.matchers.number())
+    router.post(':id/leave', [controllers.Channels, 'leave']).where('id', router.matchers.number())
+    router.delete(':id', [controllers.Channels, 'destroy']).where('id', router.matchers.number())
+  })
+  .prefix('/api/v1/channels')
+  .as('channels')
+  .use(middleware.auth())

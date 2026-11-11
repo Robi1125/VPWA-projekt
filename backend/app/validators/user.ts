@@ -31,3 +31,15 @@ export const loginValidator = vine.create({
   login: vine.string().trim(),
   password: vine.string(),
 })
+
+/**
+ * Validator pre /join channelName [private]
+ */
+export const joinChannelValidator = vine.create({
+  // rovnaké pravidlo ako na frontende (stores/channel.js)
+  name: vine
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9_.-]{1,30}$/),
+  type: vine.enum(['public', 'private'] as const).optional(),
+})
