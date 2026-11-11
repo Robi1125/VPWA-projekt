@@ -31,7 +31,15 @@ export async function listForUser(userId: number) {
     .join('channels as c', 'c.id', 'cm.channel_id')
     .where('cm.user_id', userId)
     .whereIn('cm.status', ['member', 'invited'])
-    .select('c.id', 'c.name', 'c.type', 'c.admin_id', 'c.last_activity_at', 'c.created_at', 'cm.status')
+    .select(
+      'c.id',
+      'c.name',
+      'c.type',
+      'c.admin_id',
+      'c.last_activity_at',
+      'c.created_at',
+      'cm.status'
+    )
     .orderByRaw(`(cm.status = 'invited') DESC, c.last_activity_at DESC`)
 
   // členov načítame jedným dotazom pre všetky kanály; z pozvánok ich neposielame

@@ -18,4 +18,20 @@ export interface ApiDefinition {
       destroy: typeof routes['profile.access_tokens.destroy']
     }
   }
+  channels: {
+    channels: {
+      index: typeof routes['channels.channels.index']
+      join: typeof routes['channels.channels.join']
+      accept: typeof routes['channels.channels.accept']
+      leave: typeof routes['channels.channels.leave']
+      invite: typeof routes['channels.channels.invite']
+      revoke: typeof routes['channels.channels.revoke']
+      kick: typeof routes['channels.channels.kick']
+      destroy: typeof routes['channels.channels.destroy']
+    }
+    messages: {
+      index: typeof routes['channels.messages.index']
+      store: typeof routes['channels.messages.store']
+    }
+  }
 }

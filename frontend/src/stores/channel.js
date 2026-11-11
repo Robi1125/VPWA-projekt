@@ -165,6 +165,39 @@ export const useChannelStore = defineStore('channel', {
       this.drop(channelId) // odstráni kanál z mojho zoznamu
     },
 
+    // /invite, /revoke, /kick – spoločný postup: požiadavka na server, potom obnovenie zoznamu
+    // (zmenil sa zoznam členov kanála); vráti odpoveď servera, pri chybe vyhodí Error
+    async memberAction(channelId, action, nickName, fallback) {
+      let result
+      try {
+        const { data } = await api.post(`/channels/${channelId}/${action}`, { nickName }) // POST /channels/:id/invite|revoke|kick
+        result = data.data
+      } catch (e) {
+        const err = e.response?.data?.errors?.[0]
+        if (err?.field === 'nickName') throw new Error('Neplatná prezývka', { cause: e }) // validátor vracia anglický text
+        throw new Error(apiError(e, fallback), { cause: e })
+      }
+      await this.fetch().catch(() => {}) // aktuálni členovia (pri chybe siete ostane starý zoznam)
+      return result
+    },
+
+    // /invite nickName – pozvánka do kanála; správca tým obnoví prístup vyhodenému používateľovi
+    // vracia { nickName, restored }
+    invite(channelId, nickName) {
+      return this.memberAction(channelId, 'invite', nickName, 'Pozvanie zlyhalo')
+    },
+
+    // /revoke nickName – správca odoberie člena zo súkromného kanála; vracia { nickName }
+    revoke(channelId, nickName) {
+      return this.memberAction(channelId, 'revoke', nickName, 'Odobratie zlyhalo')
+    },
+
+    // /kick nickName – hlas za vyhodenie, alebo okamžitý ban od správcu
+    // vracia { nickName, banned, votes }
+    kick(channelId, nickName) {
+      return this.memberAction(channelId, 'kick', nickName, 'Vyhodenie zlyhalo')
+    },
+
     // odstráni kanál z mojho zoznamu a zabudne jeho správy
     drop(channelId) {
       this.channels = this.channels.filter((c) => c.id !== channelId) // kanál zmizne zo zoznamu

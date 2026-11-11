@@ -2,6 +2,8 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { joinChannelValidator } from '#validators/user'
 import ApiException from '#exceptions/api_exception'
 import * as channels from '#services/channel_service'
+import * as membership from '#services/membership_service'
+import { memberNickValidator } from '#validators/channel'
 
 export default class ChannelsController {
   /** GET /channels – kanály, v ktorých som členom, a pozvánky */
@@ -35,6 +37,27 @@ export default class ChannelsController {
     const user = auth.getUserOrFail()
     const deleted = await channels.leave(user.id, Number(params.id))
     return { data: { deleted } }
+  }
+
+  /** POST /channels/:id/invite { nickName } – /invite nickName */
+  async invite({ auth, params, request }: HttpContext) {
+    const user = auth.getUserOrFail()
+    const { nickName } = await request.validateUsing(memberNickValidator)
+    return { data: await membership.invite(user.id, Number(params.id), nickName) }
+  }
+
+  /** POST /channels/:id/revoke { nickName } – /revoke nickName, iba správca súkromného kanála */
+  async revoke({ auth, params, request }: HttpContext) {
+    const user = auth.getUserOrFail()
+    const { nickName } = await request.validateUsing(memberNickValidator)
+    return { data: await membership.revoke(user.id, Number(params.id), nickName) }
+  }
+
+  /** POST /channels/:id/kick { nickName } – /kick nickName (hlas, alebo ban od správcu) */
+  async kick({ auth, params, request }: HttpContext) {
+    const user = auth.getUserOrFail()
+    const { nickName } = await request.validateUsing(memberNickValidator)
+    return { data: await membership.kick(user.id, Number(params.id), nickName) }
   }
 
   /** DELETE /channels/:id – /quit, iba správca */

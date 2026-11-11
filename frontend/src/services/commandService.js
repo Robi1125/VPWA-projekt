@@ -27,8 +27,8 @@ export const COMMANDS = [
   { name: 'help', usage: '/help', desc: 'zobrazí zoznam príkazov' },
 ]
 
-// príkazy, ktoré v 1. fáze ešte nie sú implementované
-const PHASE_2 = ['invite', 'revoke', 'kick']
+// rovnaká hodnota ako KICK_VOTES_TO_BAN na backende (services/membership_service.ts)
+const KICK_VOTES_TO_BAN = 3
 
 // Pomocné funkcie na jednotný tvar odpovede:
 // ok   -> { ok: true, info, ...extra }
@@ -41,6 +41,12 @@ const fail = (error) => ({ ok: false, error })
 const needChannel = (ctx) => {
   if (!ctx.channelId) throw new Error('Najprv vyber kanál (alebo sa pripoj: /join channelName)')
   return ctx.channelId
+}
+
+// Overí, že príkaz dostal prezývku; "@bob" aj "bob" sú v poriadku (@ sa odstráni)
+const needNick = (nick, usage) => {
+  if (!nick) throw new Error(`Použitie: ${usage}`)
+  return nick.replace(/^@/, '')
 }
 
 // Obsluha jednotlivých príkazov: kľúč = názov príkazu.
@@ -64,6 +70,32 @@ const HANDLERS = {
       return ok(`Kanál ${label} vytvorený (${type === 'private' ? 'súkromný' : 'verejný'})`)
     if (r.already) return ok(`Už si členom kanála ${label}`)
     return ok(`Pripojený do kanála ${label}`)
+  },
+
+  // /invite nickName – pozvánka do kanála (správca tým obnoví prístup vyhodenému používateľovi)
+  async invite([nick], ctx) {
+    const channelId = needChannel(ctx)
+    const r = await ctx.channels.invite(channelId, needNick(nick, '/invite nickName'))
+    return ok(
+      r.restored
+        ? `Používateľ ${r.nickName} má opäť prístup do kanála (dostal pozvánku)`
+        : `Pozvánka pre ${r.nickName} bola odoslaná`,
+    )
+  },
+
+  // /revoke nickName – správca odoberie člena zo súkromného kanála
+  async revoke([nick], ctx) {
+    const channelId = needChannel(ctx)
+    const r = await ctx.channels.revoke(channelId, needNick(nick, '/revoke nickName'))
+    return ok(`Používateľ ${r.nickName} bol odobratý z kanála`)
+  },
+
+  // /kick nickName – hlas za vyhodenie; pri 3 hlasoch alebo od správcu trvalý ban
+  async kick([nick], ctx) {
+    const channelId = needChannel(ctx)
+    const r = await ctx.channels.kick(channelId, needNick(nick, '/kick nickName'))
+    if (r.banned) return ok(`Používateľ ${r.nickName} bol natrvalo vyhodený z kanála`)
+    return ok(`Hlas za vyhodenie ${r.nickName} zaznamenaný (${r.votes}/${KICK_VOTES_TO_BAN})`)
   },
 
   // /quit – správca zruší kanál
@@ -147,8 +179,6 @@ export async function execute(raw, { channelId = null } = {}) {
       await messages.send(channelId, parsed.text) // čaká na server; chyba (napr. už nie som člen) sa zachytí nižšie
       return ok()
     }
-    // príkazy z 2. fázy zatiaľ nie sú dostupné
-    if (PHASE_2.includes(parsed.name)) return fail(`Príkaz /${parsed.name} bude dostupný v 2. fáze`)
     // nájdeme obslužnú funkciu podľa názvu príkazu
     const handler = HANDLERS[parsed.name]
     if (!handler) return fail(`Neznámy príkaz /${parsed.name}. Skús /help`)
