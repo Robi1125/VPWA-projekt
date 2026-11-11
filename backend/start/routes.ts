@@ -43,6 +43,8 @@ router
     router.post(':id/accept', [controllers.Channels, 'accept']).where('id', router.matchers.number())
     router.post(':id/leave', [controllers.Channels, 'leave']).where('id', router.matchers.number())
     router.delete(':id', [controllers.Channels, 'destroy']).where('id', router.matchers.number())
+    router.get(':id/messages', [controllers.Messages, 'index']).where('id', router.matchers.number())
+    router.post(':id/messages', [controllers.Messages, 'store']).where('id', router.matchers.number())
   })
   .prefix('/api/v1/channels')
   .as('channels')
