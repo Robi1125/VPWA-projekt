@@ -10,7 +10,13 @@ const password = () => vine.string().minLength(8).maxLength(32)
  * Validator to use when performing self-signup
  */
 export const signupValidator = vine.create({
-  fullName: vine.string().nullable(),
+  firstName: vine.string().trim().minLength(1),
+  lastName: vine.string().trim().minLength(1),
+  // rovnaké pravidlo ako na frontende (register.vue)
+  nickName: vine
+    .string()
+    .regex(/^[A-Za-z0-9_.-]{2,20}$/)
+    .unique({ table: 'users', column: 'nick_name' }),
   email: email().unique({ table: 'users', column: 'email' }),
   password: password(),
   passwordConfirmation: password().sameAs('password'),
@@ -21,6 +27,7 @@ export const signupValidator = vine.create({
  * during login
  */
 export const loginValidator = vine.create({
-  email: email(),
+  // prezývka alebo email
+  login: vine.string().trim(),
   password: vine.string(),
 })

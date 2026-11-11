@@ -32,19 +32,100 @@ export class AuthAccessTokenSchema extends BaseModel {
   declare updatedAt: DateTime | null
 }
 
+export class ChannelMemberSchema extends BaseModel {
+  static $columns = ['channelId', 'invitedBy', 'joinedAt', 'lastReadAt', 'status', 'userId'] as const
+  $columns = ChannelMemberSchema.$columns
+  @column()
+  declare channelId: number
+  @column()
+  declare invitedBy: number | null
+  @column.dateTime()
+  declare joinedAt: DateTime | null
+  @column.dateTime()
+  declare lastReadAt: DateTime | null
+  @column()
+  declare status: 'member' | 'invited' | 'banned'
+  @column({ isPrimary: true })
+  declare userId: number
+}
+
+export class ChannelSchema extends BaseModel {
+  static $columns = ['adminId', 'createdAt', 'id', 'lastActivityAt', 'name', 'type'] as const
+  $columns = ChannelSchema.$columns
+  @column()
+  declare adminId: number
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+  @column.dateTime()
+  declare lastActivityAt: DateTime
+  @column()
+  declare name: string
+  @column()
+  declare type: 'public' | 'private'
+}
+
+export class KickVoteSchema extends BaseModel {
+  static $columns = ['channelId', 'createdAt', 'id', 'targetUserId', 'voterId'] as const
+  $columns = KickVoteSchema.$columns
+  @column()
+  declare channelId: number
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+  @column()
+  declare targetUserId: number
+  @column()
+  declare voterId: number
+}
+
+export class MessageMentionSchema extends BaseModel {
+  static $columns = ['messageId', 'userId'] as const
+  $columns = MessageMentionSchema.$columns
+  @column({ isPrimary: true })
+  declare messageId: number
+  @column()
+  declare userId: number
+}
+
+export class MessageSchema extends BaseModel {
+  static $columns = ['authorId', 'channelId', 'content', 'createdAt', 'id'] as const
+  $columns = MessageSchema.$columns
+  @column()
+  declare authorId: number
+  @column()
+  declare channelId: number
+  @column()
+  declare content: string
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
+  @column({ isPrimary: true })
+  declare id: number
+}
+
 export class UserSchema extends BaseModel {
-  static $columns = ['createdAt', 'email', 'fullName', 'id', 'password', 'updatedAt'] as const
+  static $columns = ['createdAt', 'email', 'firstName', 'id', 'lastName', 'nickName', 'notifyOnlyMentions', 'passwordHash', 'status', 'updatedAt'] as const
   $columns = UserSchema.$columns
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
   @column()
   declare email: string
   @column()
-  declare fullName: string | null
+  declare firstName: string
   @column({ isPrimary: true })
   declare id: number
+  @column()
+  declare lastName: string
+  @column()
+  declare nickName: string
+  @column()
+  declare notifyOnlyMentions: boolean
   @column({ serializeAs: null })
-  declare password: string
+  declare passwordHash: string
+  @column()
+  declare status: 'online' | 'dnd' | 'offline'
   @column.dateTime({ autoCreate: true, autoUpdate: true })
   declare updatedAt: DateTime | null
 }

@@ -5,9 +5,13 @@ import UserTransformer from '#transformers/user_transformer'
 
 export default class NewAccountController {
   async store({ request, serialize }: HttpContext) {
-    const { fullName, email, password } = await request.validateUsing(signupValidator)
+    const { firstName, lastName, nickName, email, password } =
+      await request.validateUsing(signupValidator)
 
-    const user = await User.create({ fullName, email, password })
+    // hook z withAuthFinder heslo pred uložením zahashuje
+    const user = await User.create({ firstName, lastName, nickName, email, passwordHash: password })
+    // načíta hodnoty, ktoré doplnila databáza (status, notify_only_mentions)
+    await user.refresh()
     const token = await User.accessTokens.create(user)
 
     return serialize({
