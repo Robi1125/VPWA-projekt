@@ -60,15 +60,15 @@
                 :rules="[required, (v) => /^\S+@\S+\.\S+$/.test(v) || 'Neplatný email']"
               />
               <!-- type="password" + autocomplete="new-password" - skryté znaky a prehliadač nevypĺňa staré heslo
-              rules - povinné pole, potom kontrola dĺžky v.length >= 6
-              (aspoň 6 znakov, inak 'Aspoň 6 znakov') -->
+              rules - povinné pole, potom kontrola dĺžky 8 až 32 znakov
+              (rovnaké pravidlo ako na backende vo validators/user.ts) -->
               <q-input
                 v-model="form.password"
                 outlined
                 type="password"
                 label="Heslo"
                 autocomplete="new-password"
-                :rules="[required, (v) => v.length >= 6 || 'Aspoň 6 znakov']"
+                :rules="[required, (v) => (v.length >= 8 && v.length <= 32) || 'Heslo musí mať 8 až 32 znakov']"
               />
               <!-- type="password" + autocomplete="new-password" - skryté znaky a prehliadač nevypĺňa staré heslo
               rules - povinné pole, potom porovnanie s form.password
@@ -116,10 +116,10 @@ const required = (v) => !!v || 'Povinné pole'
 async function onSubmit() {
   loading.value = true
   try {
-    // confirm sa overuje len v prehliadači, na server ho neposielame
-    const { confirm, ...payload } = form // eslint-disable-line no-unused-vars
+    // potvrdenie hesla posielame aj na server, ktorý ho overí znova (pole confirm -> passwordConfirmation)
+    const { confirm, ...payload } = form
     // Počkáme na odpoveď servera; pri chybe sa preskočí na catch
-    await auth.register(payload)
+    await auth.register({ ...payload, passwordConfirmation: confirm })
      // Úspech: zelená notifikácia a presmerovanie na chat
     // (replace - tlačidlo Späť sa nevráti na registráciu)
     $q.notify({ type: 'positive', message: 'Registrácia úspešná' })

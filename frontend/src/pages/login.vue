@@ -18,9 +18,7 @@
             -->
             <q-icon name="forum" size="48px" color="primary" />
             <div class="text-h5 q-mt-sm">IRC Chat</div>
-            <div class="text-caption text-grey-7">Prihlás sa do svojho účtu</div>
-            <div class="text-caption text-grey-6">Demo účet: demo / demo123</div>
-          </q-card-section>
+            <div class="text-caption text-grey-7">Prihlás sa do svojho účtu</div>          </q-card-section>
           <!--
           q-form - formulár, zoskupuje vstupné polia a tlačidlá
           @submit="onSubmit" - po odoslaní zavolá funkciu onSubmit

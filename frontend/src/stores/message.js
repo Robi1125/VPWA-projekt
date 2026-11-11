@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia' // funkcia na vytvorenie Pinia store
 import { Notify } from 'quasar' // Quasar notifikácie (toast správy)
-import { nextId } from '@/data/seed' // generátor unikátnych ID
+import { nextId } from '@/services/localId' // generátor unikátnych ID (dočasne, kým správy neukladá backend)
 import { useAuthStore } from './auth' // store s prihláseným používateľom
 import { useChannelStore } from './channel' // store s kanálmi
 import { mentionsNick } from './user' // kontrola, či text obsahuje @nick
@@ -11,7 +11,7 @@ export const useMessageStore = defineStore('message', { // store s unikátnym n�
   state: () => ({ // stav store ako funkcia vracajúca objekt
     // { [channelId]: [správy] }
     byChannel: {}, // správy rozdelené podľa kanála
-    // { [channelId]: [{ userId, nick, text }] } – kto práve píše (natvrdo zadané)
+    // { [channelId]: [{ userId, nick, text }] } – kto práve píše (naplní sa cez WebSocket)
     typing: {}, // kto práve píše v danom kanáli
     unread: {}, // počet neprečítaných správ podľa kanála
     mentions: {}, // počet zmienok (@) podľa kanála
@@ -25,13 +25,6 @@ export const useMessageStore = defineStore('message', { // store s unikátnym n�
   }, // koniec getters
 
   actions: { // metódy, ktoré menia stav
-    load(seed) { // načíta počiatočné (testovacie) dáta
-      this.byChannel = seed.messages // nastaví správy zo seedu
-      this.typing = seed.typing // nastaví údaje o písaní
-      this.unread = seed.unread // nastaví počty neprečítaných
-      this.mentions = seed.mentions // nastaví počty zmienok
-    }, // koniec load
-
     send(channelId, text) { // odošle novú správu do kanála
       const me = useAuthStore().user // aktuálne prihlásený používateľ
       const channels = useChannelStore() // prístup k store kanálov
