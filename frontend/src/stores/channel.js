@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia' // defineStore vytvorí Pinia store (centrálne úložisko dát)
-import { SEED_USERS, nextId } from '@/data/seed' // SEED_USERS = vopred pripravení používatelia, nextId = vráti nové jedinečné id
+import { nextId } from '@/services/localId' // nextId = vráti nové jedinečné id (dočasne, kým kanály nevytvára backend)
 import { useAuthStore } from './auth' // store s prihláseným používateľom
 import { useMessageStore } from './message' // store so správami
 
@@ -37,7 +37,8 @@ export const useChannelStore = defineStore('channel', {
       const me = useAuthStore().user // prihlásený používateľ
       return ch.members.map((id) => {
         // z poľa id urobí pole objektov používateľov
-        const u = id === me.id ? me : SEED_USERS.find((x) => x.id === id) // ak je to moje id, použije sa môj objekt, inak sa hľadá medzi vopred pripravenými používateľmi
+        // DOČASNE poznáme len seba; ostatných členov doplní backend (zoznam členov kanála)
+        const u = id === me.id ? me : { id, nickName: `user${id}`, status: 'offline' }
         return { ...u, isAdmin: ch.adminId === id } // kópia používateľa + príznak, či je správcom kanála
       })
     },
@@ -45,13 +46,6 @@ export const useChannelStore = defineStore('channel', {
 
   actions: {
     // actions = funkcie, ktoré menia stav; "this" je tento store
-    load(seed) {
-      // načíta počiatočné dáta (volá ju auth store pri štarte session)
-      this.channels = sortChannels(seed.channels) // moje kanály, zoradené
-      this.others = seed.others // ostatné verejné kanály
-      this.activeId = null // zatiaľ nie je otvorený žiadny kanál
-    },
-
     setActive(id) {
       // otvorí kanál s daným id
       this.activeId = id // zapamätá si otvorený kanál

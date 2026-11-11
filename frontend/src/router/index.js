@@ -46,13 +46,15 @@ export default defineRouter(({ store }) => {
 
   // Navigačný strážca: spustí sa pred každou zmenou stránky.
   // Parameter `to` je cieľová trasa, kam chce používateľ prejsť.
-  Router.beforeEach((to) => {
+  Router.beforeEach(async (to) => {
     // Získame auth store (musíme mu explicitne odovzdať `store`,
     // lebo Pinia ešte nemusí byť globálne aktívna)
     const auth = useAuthStore(store)
 
-    // Ak sa stav prihlásenia ešte nenačítal, spustíme jeho načítanie
-    if (!auth.ready) auth.bootstrap()
+    // Ak sa stav prihlásenia ešte nenačítal, spustíme jeho načítanie.
+    // await: počkáme na odpoveď servera, inak by sme používateľa poslali na /login skôr,
+    // ako sa zistí, že je prihlásený
+    if (!auth.ready) await auth.bootstrap()
 
     // Je cieľová stránka určená iba pre hostí (login / registrácia)?
     const guestOnly = GUEST_PAGES.includes(to.path)
