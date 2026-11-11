@@ -15,7 +15,8 @@
     "test": "node ace test",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "db:fresh": "node ace migration:fresh --drop-types"
   },
   "imports": {
     "#controllers/*": "./app/controllers/*.js",
@@ -65,8 +66,8 @@
     "@japa/api-client": "^3.2.1",
     "@tuyau/core": "^1.2.2",
     "@vinejs/vine": "^4.4.0",
-    "better-sqlite3": "^13.0.3",
     "luxon": "^3.7.2",
+    "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2"
   },
   "hotHook": {
