@@ -3,6 +3,7 @@ import { api, apiError } from '@/services/api' // api = axios pre backend, apiEr
 import { nextId } from '@/services/localId' // generátor id pre lokálne (systémové) správy
 import { useChannelStore } from './channel' // store s kanálmi
 import { useAuthStore } from './auth' // store s prihláseným používateľom
+import { notifyNewMessage } from '@/services/notification' // systémová notifikácia o novej správe
 
 export const MAX_MESSAGE_LENGTH = 2000 // rovnaký limit ako na backende (validators/message.ts)
 
@@ -94,6 +95,14 @@ export const useMessageStore = defineStore('message', { // store s unikátnym n�
           this.mentions[m.channelId] = (this.mentions[m.channelId] ?? 0) + 1
         }
       }
+
+      // systémová notifikácia (len ak aplikácia nie je viditeľná, nie je DND/offline
+      // a ak je zapnuté "iba moje @zmienky", tak len pre správy so zmienkou – pravidlá sú v notification.js)
+      notifyNewMessage(m, {
+        me,
+        channelName: channels.byId(m.channelId)?.name,
+        onOpen: () => channels.setActive(m.channelId), // kliknutie na notifikáciu otvorí kanál
+      })
     },
 
     // správy kanála, ktoré pochádzajú zo servera (bez lokálnych systémových), podľa id

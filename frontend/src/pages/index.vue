@@ -55,6 +55,7 @@ import CommandInput from '@/components/CommandInput.vue' // vstup pre správy a 
 import MemberList from '@/components/MemberList.vue' // zoznam členov
 import { useChannelStore } from '@/stores/channel' // store s kanálmi
 import { useMessageStore } from '@/stores/message' // store so správami
+import { armNotificationPermission } from '@/services/notification' // povolenie systémových notifikácií
 
 const $q = useQuasar() // Quasar objekt (napr. veľkosť obrazovky)
 const channels = useChannelStore() // inštancia store kanálov
@@ -96,6 +97,7 @@ watch(
 // stránka si preto dáta načíta iba raz pri zobrazení.
 onMounted(async () => {
   // po zobrazení stránky
+  armNotificationPermission() // pri prvom kliknutí sa používateľa opýta na povolenie notifikácií
   try {
     await channels.fetch() // načíta kanály prihláseného používateľa zo servera
   } catch {

@@ -56,6 +56,22 @@
               @update:model-value="user.setNotifyOnlyMentions"
             />
 
+            <div class="q-mt-md">
+              <div v-if="permission === 'granted'" class="text-positive">
+                Systémové notifikácie sú povolené. Zobrazia sa, keď aplikácia nie je viditeľná.
+              </div>
+              <div v-else-if="permission === 'denied'" class="text-negative">
+                Notifikácie sú v prehliadači zablokované. Povoľ ich v nastaveniach stránky
+                (ikona zámku pri adrese).
+              </div>
+              <div v-else-if="permission === 'unsupported'" class="text-grey-7">
+                Tento prehliadač systémové notifikácie nepodporuje.
+              </div>
+              <div v-else>
+                <div class="text-grey-7 q-mb-sm">Systémové notifikácie ešte nie sú povolené.</div>
+                <q-btn color="primary" no-caps label="Povoliť notifikácie" @click="enableNotifications" />
+              </div>
+            </div>
           </q-card-section>
         </q-card>
       </q-page>
@@ -64,14 +80,23 @@
 </template>
 
 <script setup>
+import { ref } from 'vue'
 import AppHeader from '@/components/AppHeader.vue'
 import { useAuthStore } from '@/stores/auth'
 import { STATUS_META, STATUS_ORDER, useUserStore } from '@/stores/user'
+import { notificationPermission, requestNotificationPermission } from '@/services/notification'
 
 const auth = useAuthStore()
 const user = useUserStore()
 
 const statusOptions = STATUS_ORDER.map((value) => ({ value, label: STATUS_META[value].label }))
+
+// stav povolenia systémových notifikácií v prehliadači
+const permission = ref(notificationPermission())
+
+async function enableNotifications() {
+  permission.value = await requestNotificationPermission() // prehliadač ukáže okno s povolením
+}
 </script>
 
 <style scoped>
