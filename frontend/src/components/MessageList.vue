@@ -135,6 +135,10 @@ watch(
   }
 )
 
+// rozpísaný text iného člena sa mení pri každom znaku a mení výšku obsahu;
+// ak je používateľ dole, ostane dole (rovnako ako pri onDraftToggle)
+watch(() => store.typingFor(props.channelId), onDraftToggle, { deep: true })
+
 onMounted(async () => { // po prvom pripojení komponentu na stránku
   await nextTick() // počkáme, kým sa vykreslia správy
   scrollToBottom() // hneď začneme na konci zoznamu (pri najnovších správach)
