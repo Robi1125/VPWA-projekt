@@ -21,7 +21,7 @@ export const useMessageStore = defineStore('message', { // store s unikátnym n�
   state: () => ({ // stav store ako funkcia vracajúca objekt
     // { [channelId]: [správy] } – správy zo servera aj lokálne systémové, zoradené podľa času
     byChannel: {}, // správy rozdelené podľa kanála
-    // { [channelId]: [{ userId, nick, text }] } – kto práve píše (naplní sa cez WebSocket)
+    // { [channelId]: [{ userId, nick, text }] } – kto práve píše a jeho rozpísaný text (udalosť typing z WebSocketu)
     typing: {}, // kto práve píše v danom kanáli
     unread: {}, // počet neprečítaných správ podľa kanála
     mentions: {}, // počet zmienok (@) podľa kanála
@@ -88,6 +88,9 @@ export const useMessageStore = defineStore('message', { // store s unikátnym n�
       if (isActive || this.serverMessages(m.channelId).length) this.merge(m.channelId, [m])
       else channels.touch(m.channelId, m) // aspoň posunie kanál navrch zoznamu
 
+      // autor správu odoslal -> jeho rozpísaný text už neukazujeme (nečakáme na "prestal písať")
+      this.setTyping({ channelId: m.channelId, userId: m.authorId, text: '' })
+
       // neprečítané a zmienky počítame iba v neotvorených kanáloch a nie pre vlastné správy
       if (!isActive && m.authorId !== me?.id) {
         this.unread[m.channelId] = (this.unread[m.channelId] ?? 0) + 1
@@ -103,6 +106,29 @@ export const useMessageStore = defineStore('message', { // store s unikátnym n�
         channelName: channels.byId(m.channelId)?.name,
         onOpen: () => channels.setActive(m.channelId), // kliknutie na notifikáciu otvorí kanál
       })
+    },
+
+    // udalosť typing z WebSocketu: iný člen kanála píše (text), alebo prestal (prázdny text)
+    setTyping({ channelId, userId, nick, text }) {
+      if (userId === useAuthStore().user?.id) return // moje vlastné písanie (z inej karty) neukazujeme
+      const list = this.typing[channelId] ?? []
+      const i = list.findIndex((t) => t.userId === userId)
+      if (!text) {
+        // prestal písať: odstránime ho; prázdny zoznam kanála zmažeme
+        if (i === -1) return
+        const rest = list.filter((t) => t.userId !== userId)
+        if (rest.length) this.typing[channelId] = rest
+        else delete this.typing[channelId]
+      } else if (i === -1) {
+        this.typing[channelId] = [...list, { userId, nick, text }] // začal písať -> na koniec zoznamu
+      } else {
+        list[i] = { ...list[i], text } // píše ďalej -> nový text, poradie pisateľov sa nemení
+      }
+    },
+
+    // zabudne, kto píše (po výpadku spojenia mohli chýbať udalosti "prestal písať")
+    clearTyping() {
+      this.typing = {}
     },
 
     // správy kanála, ktoré pochádzajú zo servera (bez lokálnych systémových), podľa id

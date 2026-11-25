@@ -51,9 +51,10 @@
 </template>
 
 <script setup>
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useQuasar } from 'quasar'
 import { COMMANDS, execute } from '@/services/commandService'
+import { sendTyping } from '@/services/socket' // oznámenie "píšem" ostatným členom kanála
 import { useAuthStore } from '@/stores/auth'
 import { useChannelStore } from '@/stores/channel'
 
@@ -133,6 +134,32 @@ function insertMention(nick) {
 }
 // Sprístupní funkciu rodičovi (cez template ref)
 defineExpose({ insertMention })
+
+// --- Prípad použitia 11: ostatní členovia kanála vidia, že píšem, aj môj rozpísaný text ---
+let typingChannel = null // kanál, do ktorého som naposledy poslal "píšem"
+let typingSent = '' // text, ktorý ostatní práve vidia ('' = nepíšem)
+
+watch([() => props.channel?.id ?? null, text], ([channelId, t]) => {
+  // príkazy (/join, /kick, ...) nie sú správa, ostatným ich neukazujeme
+  const draft = channelId && t.trim() && !t.trimStart().startsWith('/') ? t : ''
+
+  // prepnutie kanála: v pôvodnom kanáli prestávam písať
+  if (channelId !== typingChannel) {
+    if (typingChannel && typingSent) sendTyping(typingChannel, '')
+    typingChannel = channelId
+    typingSent = ''
+  }
+  // posielame iba zmenu (po odoslaní správy sa text vymaže -> odíde '' = prestal som písať)
+  if (channelId && draft !== typingSent) {
+    sendTyping(channelId, draft)
+    typingSent = draft
+  }
+})
+
+// odchod zo stránky (napr. do nastavení): rozpísaný text u ostatných zmizne
+onBeforeUnmount(() => {
+  if (typingChannel && typingSent) sendTyping(typingChannel, '')
+})
 
 // Odoslanie správy alebo príkazu
 async function submit() {

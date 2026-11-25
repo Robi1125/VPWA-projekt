@@ -4,6 +4,7 @@ import logger from '@adonisjs/core/services/logger'
 import { Secret } from '@adonisjs/core/helpers'
 import db from '@adonisjs/lucid/services/db'
 import User from '#models/user'
+import { MAX_MESSAGE_LENGTH } from '#validators/message'
 
 /*
  * WebSocket (socket.io) – server posiela klientom zmeny v reálnom čase.
@@ -17,6 +18,10 @@ import User from '#models/user'
  * Udalosti server -> klient:
  *   message:new       { správa }  – nová správa v kanáli
  *   channels:changed               – zoznam kanálov/členov sa zmenil, klient si ho načíta znova
+ *   typing            { channelId, userId, nick, text } – rozpísaný text člena (prázdny = prestal písať)
+ *
+ * Udalosti klient -> server:
+ *   typing            { channelId, text } – môj rozpísaný text v kanáli (prázdny = prestal som písať)
  */
 
 const userRoom = (userId: number) => `user:${userId}`
@@ -43,6 +48,7 @@ class Ws {
         const user = accessToken ? await User.find(accessToken.tokenableId) : null
         if (!user) return next(new Error('unauthorized'))
         socket.data.userId = user.id
+        socket.data.nickName = user.nickName
         next()
       } catch {
         next(new Error('unauthorized'))
@@ -56,12 +62,48 @@ class Ws {
     const userId = socket.data.userId as number
     socket.join(userRoom(userId))
 
+    // handlery registrujeme ešte pred prvým await, aby sa nestratila žiadna udalosť od klienta
+    this.handleTyping(socket)
+
     // pripojenie sa do miestností všetkých kanálov, v ktorých je používateľ členom
     const rows = await db
       .from('channel_members')
       .where({ user_id: userId, status: 'member' })
       .select('channel_id')
     socket.join(rows.map((r) => channelRoom(r.channel_id)))
+  }
+
+  /**
+   * Prípad použitia 11: "Ed is typing" + rozpísaný text v reálnom čase.
+   * Klient posiela `typing { channelId, text }` pri každej zmene textu (prázdny text = prestal písať).
+   * Server ho prepošle ostatným členom kanála ako `typing { channelId, userId, nick, text }`.
+   * Rozpísaný text sa neukladá do databázy, existuje iba počas písania.
+   */
+  private handleTyping(socket: Socket) {
+    const userId = socket.data.userId as number
+    const nick = socket.data.nickName as string
+    const typingIn = new Set<number>() // kanály, v ktorých má tento socket rozpísaný text
+
+    socket.on('typing', (payload: { channelId?: unknown; text?: unknown }) => {
+      const channelId = Number(payload?.channelId)
+      const text =
+        typeof payload?.text === 'string' ? payload.text.slice(0, MAX_MESSAGE_LENGTH) : ''
+      // písať môže iba člen kanála: socket je v miestnosti kanála práve vtedy, keď je členom
+      // (pri vyhodení/revoke/odchode ho server z miestnosti hneď odstráni)
+      if (!Number.isInteger(channelId) || !socket.rooms.has(channelRoom(channelId))) return
+
+      if (text) typingIn.add(channelId)
+      else typingIn.delete(channelId)
+      // socket.to(...) = všetkým v miestnosti okrem odosielateľa
+      socket.to(channelRoom(channelId)).emit('typing', { channelId, userId, nick, text })
+    })
+
+    // odpojenie (zatvorená karta, výpadok siete, offline) -> ostatným zmizne "píše…"
+    socket.on('disconnecting', () => {
+      for (const channelId of typingIn) {
+        socket.to(channelRoom(channelId)).emit('typing', { channelId, userId, nick, text: '' })
+      }
+    })
   }
 
   // --- volajú controllery po úspešnej zmene v databáze ---
@@ -89,7 +131,10 @@ class Ws {
 
   /** Používateľ už nie je členom (odišiel, vyhodenie, revoke) -> prestane dostávať správy kanála. */
   removeFromChannel(userId: number, channelId: number) {
-    this.io?.in(userRoom(userId)).socketsLeave(channelRoom(channelId))
+    if (!this.io) return
+    this.io.in(userRoom(userId)).socketsLeave(channelRoom(channelId))
+    // ak práve písal, ostatným členom zmizne jeho rozpísaný text
+    this.io.to(channelRoom(channelId)).emit('typing', { channelId, userId, text: '' })
   }
 
   /** Kanál zanikol -> členovia si obnovia zoznam a miestnosť sa vyprázdni. */
