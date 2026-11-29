@@ -25,6 +25,10 @@ export const useMessageStore = defineStore('message', { // store s unikátnym n�
     typing: {}, // kto práve píše v danom kanáli
     unread: {}, // počet neprečítaných správ podľa kanála
     mentions: {}, // počet zmienok (@) podľa kanála
+    // { [channelId]: boolean } – existujú na serveri ešte staršie správy? (undefined = história ešte nebola načítaná)
+    hasMore: {},
+    // { [channelId]: true } – práve sa doťahujú staršie správy (ochrana pred dvojitým načítaním)
+    loadingOlder: {},
   }), // koniec state
 
   getters: { // vypočítané hodnoty (ako computed)
@@ -63,10 +67,16 @@ export const useMessageStore = defineStore('message', { // store s unikátnym n�
     async sync(channelId) {
       if (channelId == null) return // nie je vybraný žiadny kanál
       const known = this.serverMessages(channelId) // správy, ktoré už pochádzajú zo servera
-      const params = known.length ? { after: known[known.length - 1].id } : {} // kurzor = id poslednej známej správy
+      // Kurzor "after" použijeme len ak už poznáme históriu kanála (hasMore je nastavené). Ak správa prišla cez WebSocket
+      // skôr, než sa načítala história, hasMore ešte nie je známe, a tak načítame poslednú stránku odznova
+      // (duplicity merge() preskočí), aby staršie správy nechýbali.
+      const initial = !known.length || this.hasMore[channelId] === undefined
+      const params = initial ? {} : { after: known[known.length - 1].id } // kurzor = id poslednej známej správy
       try {
         const { data } = await api.get(`/channels/${channelId}/messages`, { params }) // GET /channels/:id/messages -> { data: [správy], hasMore }
         this.merge(channelId, data.data.map(fromServer))
+        // hasMore vieme iba z "poslednej stránky"; pri doťahovaní nových správ (after) by bolo nepravdivé
+        if (initial) this.hasMore[channelId] = !!data.hasMore
       } catch (e) {
         // nie som už členom (vyhodenie) alebo kanál zanikol: obnovíme zoznam kanálov; ostatné chyby (sieť) ticho ignorujeme,
         // lebo sa to skúsi pri ďalšom obnovení
@@ -75,6 +85,36 @@ export const useMessageStore = defineStore('message', { // store s unikátnym n�
         }
       }
     }, // koniec sync
+
+    // Infinite scroll: doťahne ďalšiu stránku starších správ (pred najstaršou známou správou zo servera).
+    // Vracia počet načítaných správ; 0 aj pri chybe siete alebo ak už nie je čo načítať.
+    async loadOlder(channelId) {
+      if (channelId == null) return 0
+      // nie je čo načítať, história ešte nebola načítaná (najprv musí prebehnúť sync), alebo už sa načítava
+      if (this.hasMore[channelId] !== true || this.loadingOlder[channelId]) return 0
+      const oldest = this.serverMessages(channelId)[0] // zoznam je zoradený od najstaršej
+      if (!oldest) return 0
+      this.loadingOlder[channelId] = true
+      try {
+        const { data } = await api.get(`/channels/${channelId}/messages`, {
+          params: { before: oldest.id }, // kurzor = id najstaršej známej správy
+        })
+        // kanál medzitým zanikol/zabudli sme ho (forget): výsledok zahodíme
+        if (!(channelId in this.byChannel)) return 0
+        const older = data.data.map(fromServer)
+        // staršie správy nesmú posunúť kanál v zozname (touch: false), lebo by sa mu "zostarla" aktivita
+        this.merge(channelId, older, { touch: false })
+        this.hasMore[channelId] = !!data.hasMore
+        return older.length
+      } catch (e) {
+        if (e.response?.status === 403 || e.response?.status === 404) {
+          await useChannelStore().fetch().catch(() => {}) // už nie som člen / kanál zanikol
+        }
+        return 0 // sieťové chyby ticho ignorujeme, pri ďalšom posune sa skúsi znova
+      } finally {
+        delete this.loadingOlder[channelId]
+      }
+    }, // koniec loadOlder
 
     // nová správa z WebSocketu (udalosť message:new, services/socket.js)
     receive(raw) {
@@ -137,13 +177,15 @@ export const useMessageStore = defineStore('message', { // store s unikátnym n�
     },
 
     // pridá správy do kanála; duplicity (rovnaké id) preskočí a zoznam zoradí podľa času
-    merge(channelId, incoming) {
+    // touch = false: kanál sa v zozname neposúva (používa sa pri načítaní starších správ)
+    merge(channelId, incoming, { touch = true } = {}) {
       const list = (this.byChannel[channelId] ??= []) // ak pre kanál ešte neexistuje pole, vytvorí sa prázdne
       const have = new Set(list.map((m) => m.id)) // id správ, ktoré už máme
       const added = incoming.filter((m) => !have.has(m.id)) // iba nové
       if (!added.length) return // nič nové
       // sort je stabilný: lokálne správy a správy s rovnakým časom zostanú v pôvodnom poradí
       this.byChannel[channelId] = [...list, ...added].sort((a, b) => a.createdAt - b.createdAt)
+      if (!touch) return
       const last = added[added.length - 1] // najnovšia z pridaných
       useChannelStore().touch(channelId, last) // kanál sa v zozname posunie navrch
     }, // koniec merge
@@ -164,6 +206,8 @@ export const useMessageStore = defineStore('message', { // store s unikátnym n�
     forget(channelId) { // úplne odstráni dáta kanála zo store
       delete this.byChannel[channelId] // zmaže všetky správy kanála
       delete this.typing[channelId] // zmaže údaje o píšucich
+      delete this.hasMore[channelId] // história sa pri ďalšom otvorení načíta odznova
+      delete this.loadingOlder[channelId]
       this.clearUnread(channelId) // vynuluje neprečítané a zmienky
     }, // koniec forget
 

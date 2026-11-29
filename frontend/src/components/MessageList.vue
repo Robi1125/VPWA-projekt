@@ -4,7 +4,9 @@
          @scroll.passive = handler onScroll pri každom posune, .passive = handler nevolá preventDefault(), posun je plynulejší -->
     <div ref="scroller" class="scroller absolute-full" @scroll.passive="onScroll">
       <div class="top-info text-center text-caption text-grey-6 q-pa-sm"> <!-- vycentrovaný malý sivý text s paddingom -->
-        <span>Začiatok histórie kanála</span> <!-- "Začiatok histórie kanála" na úplnom vrchu -->
+        <q-spinner-dots v-if="loadingOlder" size="20px" color="primary" /> <!-- práve sa doťahujú staršie správy -->
+        <span v-else-if="store.hasMore[channelId] === false">Začiatok histórie kanála</span> <!-- všetko je načítané -->
+        <span v-else-if="store.hasMore[channelId]">Posuň vyššie pre staršie správy</span> <!-- ďalšie sa načítajú pri posune -->
       </div>
 
       <template v-for="row in rows" :key="row.key"> <!-- cyklus cez riadky; :key = unikátny kľúč pre efektívny update DOM -->
@@ -109,10 +111,42 @@ async function onDraftToggle() {
   scrollToBottom() // odrolujeme na koniec
 }
 
+const LOAD_THRESHOLD = 200 // keď je do vrchu menej než toľko px, začneme doťahovať staršie správy
+const loadingOlder = computed(() => !!store.loadingOlder[props.channelId]) // práve sa načítavajú staršie správy
+let loadFailed = false // posledné doťahovanie zlyhalo/nič nepriniesli: neskúšame dokola, kým používateľ neodíde od vrchu
+
+// Infinite scroll: doťahne stránku starších správ a zachová pozíciu, na ktorú sa používateľ pozeral
+// (inak by sa po vložení správ nad ne obsah "odsunul" a používateľ by stratil miesto).
+async function loadOlder() {
+  const el = scroller.value // DOM element scrollera
+  if (!el || store.hasMore[props.channelId] !== true || loadingOlder.value) return
+  const prevHeight = el.scrollHeight // výška obsahu pred vložením starších správ
+  const prevTop = el.scrollTop // pozícia posunu pred vložením
+  const count = await store.loadOlder(props.channelId) // počet načítaných správ
+  loadFailed = count === 0 // 0 = chyba siete (alebo už nič nie je); ďalší pokus až po odskrolovaní od vrchu
+  if (!count) return
+  await nextTick() // počkáme, kým Vue vykreslí nové správy
+  // nové správy pribudli nad pôvodný obsah: posunieme sa o rozdiel výšok, aby ostalo viditeľné to isté miesto
+  el.scrollTop = prevTop + (el.scrollHeight - prevHeight)
+  // ak sa správy nezmestili ani na celú výšku okna (krátke správy), pokračujeme, kým nevznikne posuvník
+  checkTop(true)
+}
+
+// je používateľ pri vrchu zoznamu (alebo zoznam ešte nemá posuvník)? ak áno, doťahuje sa história
+// fillOnly = true: kontroluje sa len, či zoznam vôbec má posuvník (obsah je vyšší než okno); ak nie, scroll udalosť
+// nikdy neprišla, takže históriu treba doťahovať sami. Inak by sme pri štarte (kým sa neodroluje na dno) načítali zbytočne.
+function checkTop(fillOnly = false) {
+  const el = scroller.value
+  if (!el || loadFailed) return
+  if (fillOnly ? el.scrollHeight <= el.clientHeight : el.scrollTop < LOAD_THRESHOLD) loadOlder()
+}
+
 function onScroll() { // spustí sa pri každom posune scrollera
   const el = scroller.value // DOM element scrollera
   atBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 80 // vzdialenosť od dna < 80 px = "dole" (tolerancia na drobný posun)
   if (atBottom.value) unseen.value = 0 // ak je dole, všetko videl, takže počítadlo nulujeme
+  if (el.scrollTop >= LOAD_THRESHOLD) loadFailed = false // odišiel od vrchu: ďalší pokus je opäť povolený
+  checkTop() // pri vrchu sa načítajú staršie správy
 }
 
 const lastMessage = computed(() => items.value[items.value.length - 1]) // posledná správa (undefined, ak je zoznam prázdny)
@@ -123,6 +157,8 @@ watch(
     if (oldId === undefined) { // prvé načítanie správ zo servera (zoznam bol prázdny) -> začneme pri najnovších
       await nextTick() // počkáme na vykreslenie správ
       scrollToBottom() // odrolujeme na koniec
+      // ak prvá stránka nevyplní celé okno, nevznikne posuvník a udalosť scroll by nikdy neprišla
+      checkTop(true)
       return
     }
     const mine = lastMessage.value?.authorId === auth.user?.id // je posledná správa moja?
@@ -142,7 +178,18 @@ watch(() => store.typingFor(props.channelId), onDraftToggle, { deep: true })
 onMounted(async () => { // po prvom pripojení komponentu na stránku
   await nextTick() // počkáme, kým sa vykreslia správy
   scrollToBottom() // hneď začneme na konci zoznamu (pri najnovších správach)
+  checkTop(true) // krátky zoznam bez posuvníka: história sa doťahuje hneď
 })
+
+// hasMore sa nastaví až po načítaní prvej stránky zo servera; ak vtedy chýba posuvník, dotiahneme ďalšie správy
+watch(
+  () => store.hasMore[props.channelId],
+  async (more) => {
+    if (more !== true) return
+    await nextTick()
+    checkTop(true)
+  }
+)
 </script>
 
 <style scoped>
@@ -153,6 +200,7 @@ onMounted(async () => { // po prvom pripojení komponentu na stránku
 .scroller {
   overflow-y: auto; /* vertikálny posuvník sa zobrazí, keď je obsahu viac, než sa zmestí */
   overscroll-behavior: contain; /* posun na konci zoznamu "nepreteká" do rodiča (stránky) */
+  overflow-anchor: none; /* pozíciu po načítaní starších správ nastavujeme ručne (loadOlder), prehliadač ju nesmie upravovať zároveň */
 }
 .scroll-fab {
   position: absolute; /* pozícia vzhľadom na .message-list (ten má position: relative) */
