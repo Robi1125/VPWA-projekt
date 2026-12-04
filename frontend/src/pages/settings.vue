@@ -37,7 +37,7 @@
               :model-value="user.status"
               :options="statusOptions"
               type="radio"
-              @update:model-value="user.setStatus"
+              @update:model-value="changeStatus"
             />
             <div class="text-caption text-grey-7 q-mt-sm">
               DND: správy prichádzajú, ale bez notifikácií. Offline: správy neprichádzajú, po návrate
@@ -53,7 +53,7 @@
             <q-toggle
               :model-value="user.notifyOnlyMentions"
               label="Upozorňovať iba na správy adresované mne (@nickName)"
-              @update:model-value="user.setNotifyOnlyMentions"
+              @update:model-value="changeNotifyOnlyMentions"
             />
 
             <div class="q-mt-md">
@@ -81,15 +81,34 @@
 
 <script setup>
 import { ref } from 'vue'
+import { useQuasar } from 'quasar'
 import AppHeader from '@/components/AppHeader.vue'
 import { useAuthStore } from '@/stores/auth'
 import { STATUS_META, STATUS_ORDER, useUserStore } from '@/stores/user'
 import { notificationPermission, requestNotificationPermission } from '@/services/notification'
 
+const $q = useQuasar()
 const auth = useAuthStore()
 const user = useUserStore()
 
 const statusOptions = STATUS_ORDER.map((value) => ({ value, label: STATUS_META[value].label }))
+
+// zmena stavu / nastavenia sa ukladá na server; pri chybe (server nedostupný) ostane pôvodná hodnota a zobrazí sa chyba
+async function changeStatus(status) {
+  try {
+    await user.setStatus(status)
+  } catch (e) {
+    $q.notify({ type: 'negative', message: e.message })
+  }
+}
+
+async function changeNotifyOnlyMentions(value) {
+  try {
+    await user.setNotifyOnlyMentions(value)
+  } catch (e) {
+    $q.notify({ type: 'negative', message: e.message })
+  }
+}
 
 // stav povolenia systémových notifikácií v prehliadači
 const permission = ref(notificationPermission())

@@ -89,7 +89,8 @@ export const useAuthStore = defineStore('auth', { // export = store je dostupný
     // nastaví prihláseného používateľa
     startSession(user) {
       this.user = user // { id, firstName, lastName, nickName, email, status, notifyOnlyMentions, ... }
-      if (user.status !== 'offline') connectSocket() // v stave offline správy neprichádzajú
+      // pripájame sa aj v stave offline: server vtedy neposiela správy, ale zmenu stavu z inej karty áno
+      connectSocket()
     },
   },
 })

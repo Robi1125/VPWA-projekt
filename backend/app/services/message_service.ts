@@ -125,8 +125,13 @@ export async function list(
 
   let rows: Record<string, any>[]
   if (opts.after !== undefined) {
-    rows = await query.where('m.id', '>', opts.after).orderBy('m.id', 'asc').limit(MAX_PAGE)
-    return { data: rows.map(presentMessage), hasMore: false }
+    // novšie správy (doťahovanie po výpadku/offline): najviac MAX_PAGE naraz, o jednu viac,
+    // aby klient vedel, že má pokračovať ďalšou stránkou (hasMore)
+    rows = await query
+      .where('m.id', '>', opts.after)
+      .orderBy('m.id', 'asc')
+      .limit(MAX_PAGE + 1)
+    return { data: rows.slice(0, MAX_PAGE).map(presentMessage), hasMore: rows.length > MAX_PAGE }
   }
 
   if (opts.before !== undefined) query.where('m.id', '<', opts.before)

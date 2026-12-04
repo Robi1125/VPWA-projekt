@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia' // funkcia na vytvorenie Pinia store
 import { useAuthStore } from './auth' // store s prihláseným používateľom
 import { api, apiError } from '@/services/api' // api = axios pre backend, apiError = text chyby pre používateľa
-import { connectSocket, disconnectSocket } from '@/services/socket' // WebSocket (stav offline ho odpojí)
+import { resync } from '@/services/socket' // po návrate z offline doplní zmeškané kanály a správy
+import { useMessageStore } from './message' // store so správami (offline: vymaže, kto píše)
 
 export const STATUS_META = { // zobrazenie jednotlivých stavov (text a farba)
   online: { label: 'Online', color: 'positive' }, // dostupný, zelená farba
@@ -39,22 +40,44 @@ export const useUserStore = defineStore('user', { // store s unikátnym názvom 
   }, // koniec getters
 
   actions: { // metódy, ktoré menia stav
-    // stav sa uloží na server (PATCH /account/status), ktorý ho oznámi ostatným členom kanálov;
-    // offline odpojí WebSocket, takže neprichádzajú nové správy
+    // stav sa uloží na server (PATCH /account/status); server ho oznámi ostatným členom kanálov
+    // a všetkým mojim kartám (udalosť account:changed -> applyAccount)
     async setStatus(status) { // nastaví stav prihláseného používateľa
+      let data
       try {
-        await api.patch('/account/status', { status }) // server stav uloží a rozošle členom kanálov
+        ;({ data } = await api.patch('/account/status', { status })) // -> { data: používateľ }
       } catch (e) {
-        throw new Error(apiError(e, 'Stav sa nepodarilo zmeniť'), { cause: e }) // UserStatus.vue chybu zobrazí
+        throw new Error(apiError(e, 'Stav sa nepodarilo zmeniť'), { cause: e }) // UserStatus.vue / settings.vue chybu zobrazí
       }
-      useAuthStore().user.status = status // zapíše nový stav do auth store
-      // po návrate z offline sa socket pripojí a doplní zmeškané kanály aj správy (resync)
-      if (status === 'offline') disconnectSocket()
-      else connectSocket()
+      this.applyAccount(data.data) // táto karta nečaká na WebSocket
     }, // koniec setStatus
 
-    setNotifyOnlyMentions(value) { // nastaví, či chce upozornenia len na zmienky
-      useAuthStore().user.notifyOnlyMentions = value // zapíše hodnotu do auth store
+    // notifikácie iba pre správy adresované mne – uloží sa na server (PATCH /account/settings)
+    async setNotifyOnlyMentions(value) {
+      let data
+      try {
+        ;({ data } = await api.patch('/account/settings', { notifyOnlyMentions: value }))
+      } catch (e) {
+        throw new Error(apiError(e, 'Nastavenie sa nepodarilo uložiť'), { cause: e })
+      }
+      this.applyAccount(data.data)
     }, // koniec setNotifyOnlyMentions
+
+    // prevezme stav a nastavenia zo servera: odpoveď na PATCH v tejto karte, alebo udalosť
+    // account:changed z WebSocketu (zmena v inej karte / na inom zariadení); volanie viackrát nevadí
+    applyAccount({ status, notifyOnlyMentions } = {}) {
+      const me = useAuthStore().user
+      if (!me) return
+      const wasOffline = me.status === 'offline'
+      if (status) me.status = status
+      if (typeof notifyOnlyMentions === 'boolean') me.notifyOnlyMentions = notifyOnlyMentions
+
+      if (!wasOffline && me.status === 'offline') {
+        useMessageStore().clearTyping() // offline: nikoho píšuceho už nevidíme (server nám typing neposiela)
+      } else if (wasOffline && me.status !== 'offline') {
+        // návrat z offline: server nás vrátil do miestností kanálov, doplníme zmeškané kanály aj správy
+        resync()
+      }
+    }, // koniec applyAccount
   }, // koniec actions
 }) // koniec defineStore
