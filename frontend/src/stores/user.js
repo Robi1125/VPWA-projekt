@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia' // funkcia na vytvorenie Pinia store
 import { useAuthStore } from './auth' // store s prihláseným používateľom
+import { api, apiError } from '@/services/api' // api = axios pre backend, apiError = text chyby pre používateľa
 import { connectSocket, disconnectSocket } from '@/services/socket' // WebSocket (stav offline ho odpojí)
 
 export const STATUS_META = { // zobrazenie jednotlivých stavov (text a farba)
@@ -38,8 +39,14 @@ export const useUserStore = defineStore('user', { // store s unikátnym názvom 
   }, // koniec getters
 
   actions: { // metódy, ktoré menia stav
-    // stav sa zatiaľ neukladá na server; offline odpojí WebSocket, takže neprichádzajú nové správy
-    setStatus(status) { // nastaví stav prihláseného používateľa
+    // stav sa uloží na server (PATCH /account/status), ktorý ho oznámi ostatným členom kanálov;
+    // offline odpojí WebSocket, takže neprichádzajú nové správy
+    async setStatus(status) { // nastaví stav prihláseného používateľa
+      try {
+        await api.patch('/account/status', { status }) // server stav uloží a rozošle členom kanálov
+      } catch (e) {
+        throw new Error(apiError(e, 'Stav sa nepodarilo zmeniť'), { cause: e }) // UserStatus.vue chybu zobrazí
+      }
       useAuthStore().user.status = status // zapíše nový stav do auth store
       // po návrate z offline sa socket pripojí a doplní zmeškané kanály aj správy (resync)
       if (status === 'offline') disconnectSocket()

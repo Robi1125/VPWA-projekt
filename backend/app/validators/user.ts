@@ -43,3 +43,10 @@ export const joinChannelValidator = vine.create({
     .regex(/^[A-Za-z0-9_.-]{1,30}$/),
   type: vine.enum(['public', 'private'] as const).optional(),
 })
+
+/**
+ * Validator pre zmenu stavu používateľa: PATCH /account/status { status }
+ */
+export const updateStatusValidator = vine.create({
+  status: vine.enum(['online', 'dnd', 'offline'] as const),
+})
