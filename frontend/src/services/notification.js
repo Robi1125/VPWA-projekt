@@ -65,22 +65,55 @@ export function shouldNotify(message, me) {
  * message: správa zo servera; me: prihlásený používateľ;
  * channelName: názov kanála; onOpen: čo sa stane po kliknutí na notifikáciu (otvorí sa kanál)
  */
-export function notifyNewMessage(message, { me, channelName, onOpen } = {}) {
+export async function notifyNewMessage(message, { me, channelName, onOpen } = {}) {
   if (!supported() || Notification.permission !== 'granted') return
   if (!shouldNotify(message, me)) return
+  const title = channelName ? `${message.authorNick} (#${channelName})` : message.authorNick
+  const options = {
+    body: previewText(message.text), // časť správy
+    tag: `message-${message.id}`, // každá správa má vlastnú notifikáciu (rovnaké tag by sa nahradilo)
+    icon: 'icons/icon-128x128.png',
+    data: { channelId: message.channelId }, // service worker ho pri kliknutí vráti aplikácii
+  }
   try {
-    const title = channelName ? `${message.authorNick} (#${channelName})` : message.authorNick
-    const n = new Notification(title, {
-      body: previewText(message.text), // časť správy
-      tag: `message-${message.id}`, // každá správa má vlastnú notifikáciu (rovnaké tag by sa nahradilo)
-      icon: '/icons/favicon-128x128.png',
-    })
+    // PWA: notifikáciu zobrazí service worker (v nainštalovanej aplikácii new Notification() nefunguje),
+    // kliknutie spracuje src-pwa/sw/custom-sw.js a pošle nám správu 'notification-click'
+    const registration = await swRegistration()
+    if (registration) {
+      if (onOpen) openHandlers.set(message.channelId, onOpen)
+      await registration.showNotification(title, options)
+      return
+    }
+    // SPA (bez service workera): notifikácia priamo z okna
+    const n = new Notification(title, options)
     n.onclick = () => {
       window.focus() // prepne na kartu s aplikáciou
       n.close()
       onOpen?.()
     }
   } catch {
-    // niektoré prehliadače (mobilné) nepovoľujú new Notification(): ticho preskočíme
+    // prehliadač notifikáciu nepovolil (napr. new Notification() na mobile): ticho preskočíme
   }
+}
+
+// --- PWA (service worker) ---
+
+// čo sa má stať po kliknutí na notifikáciu z kanála: { channelId -> onOpen } (najnovšia notifikácia kanála)
+const openHandlers = new Map()
+
+// aktívny service worker PWA verzie; v SPA (quasar dev bez -m pwa) žiadny nie je -> null
+async function swRegistration() {
+  if (!('serviceWorker' in navigator)) return null
+  const registration = await navigator.serviceWorker.getRegistration()
+  return registration?.active ? registration : null
+}
+
+// service worker oznámil kliknutie na notifikáciu (okno už dal do popredia) -> otvoríme kanál
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    if (event.data?.type !== 'notification-click') return
+    const onOpen = openHandlers.get(event.data.channelId)
+    openHandlers.delete(event.data.channelId)
+    onOpen?.()
+  })
 }

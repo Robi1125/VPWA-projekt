@@ -8,6 +8,7 @@ export type ScannedRoutes = {
     'auth.access_tokens.store': { paramsTuple?: []; params?: {} }
     'profile.profile.show': { paramsTuple?: []; params?: {} }
     'profile.profile.update_status': { paramsTuple?: []; params?: {} }
+    'profile.profile.update_settings': { paramsTuple?: []; params?: {} }
     'profile.access_tokens.destroy': { paramsTuple?: []; params?: {} }
     'channels.channels.index': { paramsTuple?: []; params?: {} }
     'channels.channels.join': { paramsTuple?: []; params?: {} }
@@ -44,6 +45,7 @@ export type ScannedRoutes = {
   }
   PATCH: {
     'profile.profile.update_status': { paramsTuple?: []; params?: {} }
+    'profile.profile.update_settings': { paramsTuple?: []; params?: {} }
   }
   DELETE: {
     'channels.channels.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }

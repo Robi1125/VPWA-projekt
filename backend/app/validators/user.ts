@@ -50,3 +50,10 @@ export const joinChannelValidator = vine.create({
 export const updateStatusValidator = vine.create({
   status: vine.enum(['online', 'dnd', 'offline'] as const),
 })
+
+/**
+ * Validator pre nastavenia notifikácií: PATCH /account/settings { notifyOnlyMentions }
+ */
+export const updateSettingsValidator = vine.create({
+  notifyOnlyMentions: vine.boolean(),
+})

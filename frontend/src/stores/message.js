@@ -4,11 +4,16 @@ import { nextId } from '@/services/localId' // generátor id pre lokálne (syst�
 import { useChannelStore } from './channel' // store s kanálmi
 import { useAuthStore } from './auth' // store s prihláseným používateľom
 import { notifyNewMessage } from '@/services/notification' // systémová notifikácia o novej správe
+import { isSocketConnected } from '@/services/socket' // dostávam práve správy naživo?
 
 export const MAX_MESSAGE_LENGTH = 2000 // rovnaký limit ako na backende (validators/message.ts)
 
 // správa zo servera -> správa v aplikácii; server posiela čas ako text (ISO), appka počíta s číslom (ms)
 const fromServer = (m) => ({ ...m, createdAt: Date.parse(m.createdAt) })
+
+// Prípad použitia 9: v stave offline správy neprichádzajú – nenačítavame ich ani cez HTTP;
+// po návrate na online ich doplní resync() (services/socket.js)
+const isOffline = () => useAuthStore().user?.status === 'offline'
 
 // chyba z backendu -> text pre používateľa
 function sendError(e) {
@@ -57,26 +62,42 @@ export const useMessageStore = defineStore('message', { // store s unikátnym n�
         }
         throw new Error(sendError(e), { cause: e })
       }
+      // Ak práve nedostávam správy naživo (offline alebo výpadok WebSocketu), správy ostatných, ktoré prišli
+      // pred touto, ešte nemám. Moja správa preto nesmie slúžiť ako kurzor pre sync() – inak by ich preskočil.
+      if (isOffline() || !isSocketConnected()) saved.unsynced = true
       this.merge(channelId, [saved]) // správa sa hneď zobrazí (bez čakania na obnovenie)
       return saved // vráti vytvorenú správu volajúcemu
     }, // koniec send
 
     // načíta správy kanála zo servera:
-    //  - ešte žiadne nemáme -> posledných 50 správ
-    //  - už nejaké máme     -> iba novšie, než je posledná známa (doťahovanie nových)
+    //  - história ešte nie je načítaná -> posledných 50 správ
+    //  - už je načítaná                -> všetky novšie, než je posledná správa, ktorú mám zo servera
+    //    bez medzery (kurzor); po dlhom offline aj viac stránok po sebe
     async sync(channelId) {
-      if (channelId == null) return // nie je vybraný žiadny kanál
-      const known = this.serverMessages(channelId) // správy, ktoré už pochádzajú zo servera
-      // Kurzor "after" použijeme len ak už poznáme históriu kanála (hasMore je nastavené). Ak správa prišla cez WebSocket
-      // skôr, než sa načítala história, hasMore ešte nie je známe, a tak načítame poslednú stránku odznova
+      if (channelId == null || isOffline()) return // nie je vybraný žiadny kanál / offline: správy neprichádzajú
+      // kurzor = posledná správa zo servera, pred ktorou určite nič nechýba; moje správy odoslané počas
+      // offline (unsynced) sa nerátajú – správy ostatných spred nich ešte nemám
+      const known = this.serverMessages(channelId).filter((m) => !m.unsynced)
+      // História ešte nebola načítaná (hasMore nie je nastavené): načítame poslednú stránku odznova
       // (duplicity merge() preskočí), aby staršie správy nechýbali.
       const initial = !known.length || this.hasMore[channelId] === undefined
-      const params = initial ? {} : { after: known[known.length - 1].id } // kurzor = id poslednej známej správy
       try {
-        const { data } = await api.get(`/channels/${channelId}/messages`, { params }) // GET /channels/:id/messages -> { data: [správy], hasMore }
-        this.merge(channelId, data.data.map(fromServer))
-        // hasMore vieme iba z "poslednej stránky"; pri doťahovaní nových správ (after) by bolo nepravdivé
-        if (initial) this.hasMore[channelId] = !!data.hasMore
+        if (initial) {
+          const { data } = await api.get(`/channels/${channelId}/messages`) // GET /channels/:id/messages -> { data: [správy], hasMore }
+          this.merge(channelId, data.data.map(fromServer))
+          this.hasMore[channelId] = !!data.hasMore // existujú ešte staršie správy? (pre infinite scroll)
+          return
+        }
+        let after = known[known.length - 1].id // kurzor = id poslednej správy bez medzery
+        for (;;) {
+          const { data } = await api.get(`/channels/${channelId}/messages`, { params: { after } })
+          if (!(channelId in this.byChannel)) return // kanál medzitým zanikol/zabudli sme ho (forget)
+          const fresh = data.data.map(fromServer)
+          this.merge(channelId, fresh)
+          // hasMore pri "after" = je ešte ďalšia stránka novších správ (nie staršie správy pre infinite scroll)
+          if (!data.hasMore || !fresh.length) return
+          after = fresh[fresh.length - 1].id
+        }
       } catch (e) {
         // nie som už členom (vyhodenie) alebo kanál zanikol: obnovíme zoznam kanálov; ostatné chyby (sieť) ticho ignorujeme,
         // lebo sa to skúsi pri ďalšom obnovení
@@ -89,7 +110,7 @@ export const useMessageStore = defineStore('message', { // store s unikátnym n�
     // Infinite scroll: doťahne ďalšiu stránku starších správ (pred najstaršou známou správou zo servera).
     // Vracia počet načítaných správ; 0 aj pri chybe siete alebo ak už nie je čo načítať.
     async loadOlder(channelId) {
-      if (channelId == null) return 0
+      if (channelId == null || isOffline()) return 0 // offline: ani staršie správy nenačítavame
       // nie je čo načítať, história ešte nebola načítaná (najprv musí prebehnúť sync), alebo už sa načítava
       if (this.hasMore[channelId] !== true || this.loadingOlder[channelId]) return 0
       const oldest = this.serverMessages(channelId)[0] // zoznam je zoradený od najstaršej
@@ -118,6 +139,7 @@ export const useMessageStore = defineStore('message', { // store s unikátnym n�
 
     // nová správa z WebSocketu (udalosť message:new, services/socket.js)
     receive(raw) {
+      if (isOffline()) return // poistka: offline klient by správy dostávať nemal (server ho z miestností kanálov odstráni)
       const m = fromServer(raw)
       const channels = useChannelStore()
       const me = useAuthStore().user
@@ -163,6 +185,18 @@ export const useMessageStore = defineStore('message', { // store s unikátnym n�
         this.typing[channelId] = [...list, { userId, nick, text }] // začal písať -> na koniec zoznamu
       } else {
         list[i] = { ...list[i], text } // píše ďalej -> nový text, poradie pisateľov sa nemení
+      }
+    },
+
+    // Po výpadku spojenia alebo návrate z offline: v histórii neotvorených kanálov môžu chýbať správy, ktoré medzitým
+    // prišli. Zahodíme ju (neprečítané ostávajú) – pri otvorení kanála sa načíta znova; otvorený kanál doplní sync().
+    // Inak by ďalšia živá správa v takom kanáli posunula kurzor za chýbajúce správy a tie by sa už nenačítali.
+    dropInactiveHistory(activeId) {
+      for (const key of Object.keys(this.byChannel)) {
+        const id = Number(key)
+        if (id === activeId) continue
+        delete this.byChannel[id]
+        delete this.hasMore[id]
       }
     },
 

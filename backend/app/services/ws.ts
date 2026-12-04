@@ -19,6 +19,9 @@ import { MAX_MESSAGE_LENGTH } from '#validators/message'
  *   message:new       { správa }  – nová správa v kanáli
  *   channels:changed               – zoznam kanálov/členov sa zmenil, klient si ho načíta znova
  *   typing            { channelId, userId, nick, text } – rozpísaný text člena (prázdny = prestal písať)
+ *   account:changed   { status, notifyOnlyMentions } – môj stav/nastavenia sa zmenili (aj v inej karte)
+ *
+ * Používateľ v stave offline je pripojený iba v miestnosti user:{id} (nie v miestnostiach kanálov).
  *
  * Udalosti klient -> server:
  *   typing            { channelId, text } – môj rozpísaný text v kanáli (prázdny = prestal som písať)
@@ -65,12 +68,22 @@ class Ws {
     // handlery registrujeme ešte pred prvým await, aby sa nestratila žiadna udalosť od klienta
     this.handleTyping(socket)
 
-    // pripojenie sa do miestností všetkých kanálov, v ktorých je používateľ členom
+    // pripojenie sa do miestností všetkých kanálov, v ktorých je používateľ členom (v stave offline do žiadnej)
+    socket.join(await this.memberRooms(userId))
+  }
+
+  /**
+   * Miestnosti kanálov, v ktorých je používateľ členom; prázdne, ak je v stave offline.
+   * Stav sa číta v tom istom dopyte, aby sa offline používateľ nedostal do miestnosti ani pri súbehu so zmenou stavu.
+   */
+  private async memberRooms(userId: number): Promise<string[]> {
     const rows = await db
-      .from('channel_members')
-      .where({ user_id: userId, status: 'member' })
-      .select('channel_id')
-    socket.join(rows.map((r) => channelRoom(r.channel_id)))
+      .from('channel_members as cm')
+      .join('users as u', 'u.id', 'cm.user_id')
+      .where({ 'cm.user_id': userId, 'cm.status': 'member' })
+      .whereNot('u.status', 'offline')
+      .select('cm.channel_id')
+    return rows.map((r) => channelRoom(r.channel_id))
   }
 
   /**
@@ -124,9 +137,47 @@ class Ws {
     this.io?.to(userRoom(userId)).emit('channels:changed')
   }
 
-  /** Používateľ sa stal členom -> všetky jeho pripojenia začnú dostávať správy kanála. */
-  addToChannel(userId: number, channelId: number) {
-    this.io?.in(userRoom(userId)).socketsJoin(channelRoom(channelId))
+  /** Používateľ sa stal členom -> všetky jeho pripojenia začnú dostávať správy kanála (v stave offline až po návrate). */
+  async addToChannel(userId: number, channelId: number) {
+    if (!this.io) return
+    const user = await db.from('users').where('id', userId).select('status').first()
+    if (!user || user.status === 'offline') return
+    this.io.in(userRoom(userId)).socketsJoin(channelRoom(channelId))
+  }
+
+  /**
+   * Prípad použitia 9: zmena stavu.
+   * Offline: pripojenia používateľa zostanú pripojené (dostávajú udalosti o účte a pozvánky),
+   * ale opustia miestnosti všetkých kanálov, takže im neprichádzajú správy ani "píše…".
+   * Online/DND: pripojenia sa vrátia do miestností kanálov; klient si zmeškané správy doťahuje sám (resync).
+   */
+  async statusChanged(userId: number, status: string) {
+    if (!this.io) return
+    if (status !== 'offline') {
+      this.io.in(userRoom(userId)).socketsJoin(await this.memberRooms(userId))
+      return
+    }
+    const left = new Set<string>()
+    for (const socket of await this.io.in(userRoom(userId)).fetchSockets()) {
+      for (const room of socket.rooms) {
+        if (!room.startsWith('channel:')) continue
+        socket.leave(room)
+        left.add(room)
+      }
+    }
+    // ak práve písal, ostatným členom zmizne jeho rozpísaný text
+    for (const room of left) {
+      const channelId = Number(room.slice('channel:'.length))
+      this.io.to(room).emit('typing', { channelId, userId, text: '' })
+    }
+  }
+
+  /** Zmenil sa stav alebo nastavenia účtu -> všetky karty používateľa ich prevezmú. */
+  accountChanged(user: { id: number; status: string; notifyOnlyMentions: boolean }) {
+    this.io?.to(userRoom(user.id)).emit('account:changed', {
+      status: user.status,
+      notifyOnlyMentions: user.notifyOnlyMentions,
+    })
   }
 
   /** Používateľ už nie je členom (odišiel, vyhodenie, revoke) -> prestane dostávať správy kanála. */

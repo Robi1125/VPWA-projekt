@@ -5,7 +5,7 @@ export const SERVER_URL = 'http://localhost:3333'
 const API_URL = `${SERVER_URL}/api/v1`
 
 // pod týmto kľúčom je v localStorage uložený prístupový token prihláseného používateľa
-const TOKEN_KEY = 'irc_token'
+export const TOKEN_KEY = 'irc_token'
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY)
 

@@ -13,9 +13,9 @@
       </q-btn>
 
       <q-toolbar-title>{{ title }}</q-toolbar-title>
-      <!-- gt-sm - zobrazí sa len na väčších obrazovkách; text-caption - menšie písmo
-      q-mr-sm - odsadenie 8px sprava; auth.user?.nickName - prezývka prihláseného používateľa -->
-      <span class="gt-sm text-caption q-mr-sm">@{{ auth.user?.nickName }}</span>
+      <!-- gt-xs - skryje sa iba na najmenších obrazovkách (mobil), aby bolo v každom okne jasné, kto je prihlásený;
+      text-caption - menšie písmo; q-mr-sm - odsadenie 8px sprava; auth.user?.nickName - prezývka prihláseného používateľa -->
+      <span class="gt-xs text-caption q-mr-sm">@{{ auth.user?.nickName }}</span>
       <UserStatus />
       <!-- v-if="!back" - tlačidlo sa zobrazí, len ak nie je zobrazená šípka späť
       to="/settings" - presmeruje na stránku s nastaveniami; q-tooltip - bublina "Nastavenia" po nabehnutí myšou -->

@@ -55,11 +55,13 @@ import CommandInput from '@/components/CommandInput.vue' // vstup pre správy a 
 import MemberList from '@/components/MemberList.vue' // zoznam členov
 import { useChannelStore } from '@/stores/channel' // store s kanálmi
 import { useMessageStore } from '@/stores/message' // store so správami
+import { useAuthStore } from '@/stores/auth' // prihlásený používateľ (prezývka v titulku okna)
 import { armNotificationPermission } from '@/services/notification' // povolenie systémových notifikácií
 
 const $q = useQuasar() // Quasar objekt (napr. veľkosť obrazovky)
 const channels = useChannelStore() // inštancia store kanálov
 const messages = useMessageStore() // inštancia store správ
+const auth = useAuthStore() // inštancia store prihláseného používateľa
 
 const leftOpen = ref(false) // je ľavý panel otvorený?
 const rightOpen = ref(false) // je pravý panel otvorený?
@@ -84,11 +86,13 @@ function onAction(action) {
 }
 
 watch(
-  // sleduje zmenu hodnoty
-  () => messages.totalUnread, // sledovaná hodnota: počet všetkých neprečítaných správ
-  (n) => {
-    // spustí sa pri každej zmene, n je nová hodnota
-    document.title = n ? `(${n}) IRC Chat` : 'IRC Chat' // počet neprečítaných v titulku karty
+  // sleduje zmenu hodnôt: počet všetkých neprečítaných správ a prezývku prihláseného používateľa
+  () => [messages.totalUnread, auth.user?.nickName],
+  ([n, nick]) => {
+    // spustí sa pri každej zmene; titulok karty/okna: počet neprečítaných + kto je prihlásený
+    // (pri viacerých oknách s rôznymi účtami je tak hneď jasné, ktoré okno patrí komu)
+    const base = nick ? `IRC Chat – @${nick}` : 'IRC Chat'
+    document.title = n ? `(${n}) ${base}` : base
   },
   { immediate: true }, // spustí sa hneď aj pri štarte
 )

@@ -166,10 +166,14 @@ export default defineConfig((/* ctx */) => {
 
     // https://v2.quasar.dev/quasar-cli-vite/developing-pwa/configuring-pwa
     pwa: {
-      workboxMode: 'GenerateSW', // 'GenerateSW' or 'InjectManifest'
+      // vlastný service worker (src-pwa/sw/custom-sw.js): iba kliknutie na notifikáciu, žiadne cachovanie
+      workboxMode: 'InjectManifest', // 'GenerateSW' or 'InjectManifest'
       // swFilename: 'sw.js',
       // manifestFilename: 'manifest.json',
-      // extendPWAManifestJson (json) {},
+      // Quasar predvolene pridáva display_override: ['fullscreen', ...]; chceme bežné okno aplikácie (standalone)
+      extendPWAManifestJson(json) {
+        delete json.display_override
+      },
       // useCredentialsForManifestTag: true,
       // injectPWAMetaTags: false,
       // extendPWACustomSWConf (rolldownConf) {},

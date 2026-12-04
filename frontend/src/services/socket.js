@@ -2,6 +2,7 @@ import { io } from 'socket.io-client' // klient pre socket.io server na backende
 import { SERVER_URL, getToken } from './api' // adresa servera a prihlasovací token
 import { useChannelStore } from '@/stores/channel' // store s kanálmi
 import { useMessageStore } from '@/stores/message' // store so správami
+import { useUserStore } from '@/stores/user' // stav a nastavenia prihláseného používateľa
 
 /*
  * WebSocket pripojenie k backendu (services/ws.ts na backende).
@@ -9,6 +10,10 @@ import { useMessageStore } from '@/stores/message' // store so správami
  *   message:new       – nová správa v kanáli, v ktorom som členom
  *   channels:changed  – zmenil sa môj zoznam kanálov alebo členov (pozvánka, vyhodenie, ...)
  *   typing            – iný člen kanála píše (jeho rozpísaný text), prázdny text = prestal
+ *   account:changed   – môj stav alebo nastavenia sa zmenili (aj v inej karte / na inom zariadení)
+ *
+ * Pripojenie trvá aj v stave offline: server vtedy socket odstráni z miestností kanálov,
+ * takže neprichádzajú správy, ale udalosti o účte áno (všetky karty tak sledujú zmenu stavu).
  * Klient posiela serveru:
  *   typing            – môj rozpísaný text (sendTyping nižšie)
  */
@@ -17,8 +22,10 @@ let socket = null // jedno pripojenie pre celú aplikáciu (null = nepripojený)
 
 // po (opätovnom) pripojení načítame aktuálny stav zo servera,
 // aby sa doplnilo všetko, čo prišlo, kým sme neboli pripojení
-async function resync() {
+export async function resync() {
   const channels = useChannelStore()
+  // história neotvorených kanálov môže mať medzery -> načíta sa znova pri ich otvorení
+  useMessageStore().dropInactiveHistory(channels.activeId)
   try {
     await channels.fetch() // zoznam kanálov
     await useMessageStore().sync(channels.activeId) // chýbajúce správy otvoreného kanála
@@ -27,7 +34,10 @@ async function resync() {
   }
 }
 
-// pripojí sa k serveru (volá sa po prihlásení a pri prepnutí zo stavu offline)
+// dostávam práve správy naživo? (pripojený WebSocket)
+export const isSocketConnected = () => !!socket?.connected
+
+// pripojí sa k serveru (volá sa po prihlásení / obnovení stránky)
 export function connectSocket() {
   if (socket) return // už sme pripojení
   socket = io(SERVER_URL, {
@@ -43,6 +53,7 @@ export function connectSocket() {
   socket.on('message:new', (m) => useMessageStore().receive(m)) // nová správa
   socket.on('channels:changed', () => useChannelStore().fetch().catch(() => {})) // zmena kanálov
   socket.on('typing', (t) => useMessageStore().setTyping(t)) // niekto píše / prestal písať
+  socket.on('account:changed', (a) => useUserStore().applyAccount(a)) // stav/nastavenia zmenené (aj v inej karte)
 
   // server odmietol token (napr. odhlásenie v inej karte) -> neskúšame sa pripájať stále dokola
   socket.on('connect_error', (err) => {
@@ -50,7 +61,7 @@ export function connectSocket() {
   })
 }
 
-// odpojí sa (odhlásenie, stav offline)
+// odpojí sa (odhlásenie)
 export function disconnectSocket() {
   if (!socket) return
   clearTimeout(typingTimer) // neodoslané "píšem" už nemá zmysel posielať

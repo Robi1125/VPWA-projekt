@@ -24,7 +24,7 @@ export default class ChannelsController {
     const result = await channels.join(user.id, name, type)
     if (!result.already) {
       // nový člen: jeho pripojenia začnú dostávať správy kanála, ostatní uvidia nového člena
-      ws.addToChannel(user.id, result.channelId)
+      await ws.addToChannel(user.id, result.channelId)
       ws.channelChanged(result.channelId)
     }
     const channel = await channels.findForUser(user.id, result.channelId)
@@ -36,7 +36,7 @@ export default class ChannelsController {
     const user = auth.getUserOrFail()
     const id = Number(params.id)
     await channels.acceptInvite(user.id, id)
-    ws.addToChannel(user.id, id)
+    await ws.addToChannel(user.id, id)
     ws.channelChanged(id)
     const channel = await channels.findForUser(user.id, id)
     if (!channel) throw new ApiException('Kanál neexistuje', { status: 404 })
